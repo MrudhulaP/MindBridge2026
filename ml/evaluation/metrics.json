@@ -1,0 +1,177 @@
+{
+  "dataset_path": "C:\\Users\\MRUDHULA P\\MindBridge\\ml\\dataset\\Student Depression Dataset.csv",
+  "trained_at": "2026-12-01T09:02:02.774020+00:00",
+  "dataset_inspection": {
+    "rows": 27901,
+    "columns": 18,
+    "column_names": [
+      "id",
+      "Gender",
+      "Age",
+      "City",
+      "Profession",
+      "Academic Pressure",
+      "Work Pressure",
+      "CGPA",
+      "Study Satisfaction",
+      "Job Satisfaction",
+      "Sleep Duration",
+      "Dietary Habits",
+      "Degree",
+      "Have you ever had suicidal thoughts ?",
+      "Work/Study Hours",
+      "Financial Stress",
+      "Family History of Mental Illness",
+      "Depression"
+    ],
+    "dtypes": {
+      "id": "int64",
+      "Gender": "object",
+      "Age": "float64",
+      "City": "object",
+      "Profession": "object",
+      "Academic Pressure": "float64",
+      "Work Pressure": "float64",
+      "CGPA": "float64",
+      "Study Satisfaction": "float64",
+      "Job Satisfaction": "float64",
+      "Sleep Duration": "object",
+      "Dietary Habits": "object",
+      "Degree": "object",
+      "Have you ever had suicidal thoughts ?": "object",
+      "Work/Study Hours": "float64",
+      "Financial Stress": "float64",
+      "Family History of Mental Illness": "object",
+      "Depression": "int64"
+    },
+    "missing_values": {
+      "id": 0,
+      "Gender": 0,
+      "Age": 0,
+      "City": 0,
+      "Profession": 0,
+      "Academic Pressure": 0,
+      "Work Pressure": 0,
+      "CGPA": 0,
+      "Study Satisfaction": 0,
+      "Job Satisfaction": 0,
+      "Sleep Duration": 0,
+      "Dietary Habits": 0,
+      "Degree": 0,
+      "Have you ever had suicidal thoughts ?": 0,
+      "Work/Study Hours": 0,
+      "Financial Stress": 3,
+      "Family History of Mental Illness": 0,
+      "Depression": 0
+    },
+    "exact_duplicate_rows": 0,
+    "duplicate_feature_rows_excluding_id": 0,
+    "target_variable": "Depression",
+    "class_distribution": {
+      "1": 16336,
+      "0": 11565
+    },
+    "positive_class_ratio": 0.5855
+  },
+  "cleaning_summary": {
+    "duplicates_removed": 0,
+    "rows_after_cleaning": 27901
+  },
+  "train_rows": 22320,
+  "test_rows": 5581,
+  "models": [
+    {
+      "model_name": "Logistic Regression (Baseline)",
+      "accuracy": 0.8405,
+      "precision": 0.8787,
+      "recall": 0.8442,
+      "f1_score": 0.8611,
+      "roc_auc": 0.9184,
+      "confusion_matrix": [
+        [
+          1932,
+          381
+        ],
+        [
+          509,
+          2759
+        ]
+      ],
+      "classification_report": {
+        "0": {
+          "precision": 0.7915,
+          "recall": 0.8353,
+          "f1-score": 0.8128,
+          "support": 2313.0
+        },
+        "1": {
+          "precision": 0.8787,
+          "recall": 0.8442,
+          "f1-score": 0.8611,
+          "support": 3268.0
+        },
+        "accuracy": 0.8405,
+        "macro avg": {
+          "precision": 0.8351,
+          "recall": 0.8398,
+          "f1-score": 0.837,
+          "support": 5581.0
+        },
+        "weighted avg": {
+          "precision": 0.8425,
+          "recall": 0.8405,
+          "f1-score": 0.8411,
+          "support": 5581.0
+        }
+      }
+    },
+    {
+      "model_name": "Random Forest Classifier",
+      "accuracy": 0.8335,
+      "precision": 0.8608,
+      "recall": 0.8537,
+      "f1_score": 0.8573,
+      "roc_auc": 0.9132,
+      "confusion_matrix": [
+        [
+          1862,
+          451
+        ],
+        [
+          478,
+          2790
+        ]
+      ],
+      "classification_report": {
+        "0": {
+          "precision": 0.7957,
+          "recall": 0.805,
+          "f1-score": 0.8003,
+          "support": 2313.0
+        },
+        "1": {
+          "precision": 0.8608,
+          "recall": 0.8537,
+          "f1-score": 0.8573,
+          "support": 3268.0
+        },
+        "accuracy": 0.8335,
+        "macro avg": {
+          "precision": 0.8283,
+          "recall": 0.8294,
+          "f1-score": 0.8288,
+          "support": 5581.0
+        },
+        "weighted avg": {
+          "precision": 0.8339,
+          "recall": 0.8335,
+          "f1-score": 0.8337,
+          "support": 5581.0
+        }
+      }
+    }
+  ],
+  "primary_model": "Logistic Regression (Baseline)",
+  "selection_reason": "Selected Logistic Regression based on higher F1-score and ROC-AUC on stratified holdout split.",
+  "disclaimer": "Dataset labels reflect historical survey responses and are NOT verified clinical diagnoses for local college students. Outputs must be used strictly for non-diagnostic support-navigation research."
+}

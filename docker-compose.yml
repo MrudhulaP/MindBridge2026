@@ -1,0 +1,41 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mindbridge
+      POSTGRES_USER: mindbridge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mindbridge_dev_pass}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  backend:
+    build:
+      context: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://mindbridge:${POSTGRES_PASSWORD:-mindbridge_dev_pass}@db:5432/mindbridge
+      MINDBRIDGE_ADMIN_EMAIL: ${MINDBRIDGE_ADMIN_EMAIL:-admin@mindbridge.edu}
+      MINDBRIDGE_ADMIN_PASSWORD: ${MINDBRIDGE_ADMIN_PASSWORD:-ChangeMeAdmin123!}
+      CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+    depends_on:
+      - db
+
+  frontend:
+    image: node:20-alpine
+    working_dir: /app
+    volumes:
+      - ./frontend:/app
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_URL: http://localhost:8000
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:

@@ -4,14 +4,20 @@ import hmac
 import json
 import secrets
 import time
+from typing import Optional
 
-from app.database import token_secret
+from fastapi import Depends, Header, HTTPException
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.database import get_db, token_secret
+from app.models.users import User
 
 
-TOKEN_LIFETIME_SECONDS = 12 * 60 * 60
+TOKEN_LIFETIME_SECONDS = settings.TOKEN_LIFETIME_SECONDS
 
 
-def hash_password(password):
+def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
     hashed = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
     return "scrypt${}${}".format(
@@ -20,7 +26,7 @@ def hash_password(password):
     )
 
 
-def verify_password(password, stored_hash):
+def verify_password(password: str, stored_hash: str) -> bool:
     try:
         algorithm, salt_text, hash_text = stored_hash.split("$")
         if algorithm != "scrypt":
@@ -33,12 +39,13 @@ def verify_password(password, stored_hash):
         return False
 
 
-def create_token(user_id, role, name, email):
+def create_token(user_id: str, role: str, name: str, email: str) -> str:
     payload = {
         "sub": str(user_id),
         "role": role,
         "name": name,
         "email": email,
+        "iat": int(time.time()),
         "exp": int(time.time()) + TOKEN_LIFETIME_SECONDS,
     }
     encoded = base64.urlsafe_b64encode(
@@ -47,10 +54,10 @@ def create_token(user_id, role, name, email):
     signature = hmac.new(
         token_secret().encode(), encoded.encode(), hashlib.sha256
     ).hexdigest()
-    return "{}.{}".format(encoded, signature)
+    return f"{encoded}.{signature}"
 
 
-def read_token(token):
+def read_token(token: str) -> dict | None:
     try:
         encoded, signature = token.split(".", 1)
         expected = hmac.new(
@@ -66,3 +73,45 @@ def read_token(token):
         return payload
     except (ValueError, TypeError, json.JSONDecodeError):
         return None
+
+
+def current_user(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Please sign in to continue.")
+    payload = read_token(authorization[7:])
+    if payload is None:
+        raise HTTPException(status_code=401, detail="Your session has expired. Please sign in again.")
+
+    # Env-configured root admin is valid as long as credentials exist
+    if payload.get("role") == "admin" and payload.get("sub") == "admin":
+        return payload
+
+    user = db.get(User, str(payload.get("sub")))
+    if user is None:
+        raise HTTPException(status_code=401, detail="Account no longer exists. Please sign in again.")
+    if user.status == "pending":
+        raise HTTPException(status_code=403, detail="Your account is awaiting administrator approval.")
+    if user.status != "active":
+        raise HTTPException(status_code=403, detail="Your account is currently inactive. Contact an administrator.")
+
+    return {
+        "sub": user.id,
+        "role": user.role,
+        "name": user.name,
+        "email": user.email,
+    }
+
+
+def require_role(*allowed_roles: str):
+    def check_role(user: dict = Depends(current_user)) -> dict:
+        if user.get("role") not in allowed_roles:
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have permission to access this resource.",
+            )
+        return user
+
+    return check_role

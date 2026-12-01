@@ -1,0 +1,69 @@
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+REPO_ROOT = BASE_DIR.parent
+
+load_dotenv(BASE_DIR / ".env")
+load_dotenv(REPO_ROOT / ".env")
+
+
+def get_database_url() -> str:
+    env_url = os.environ.get("DATABASE_URL", "").strip()
+    if env_url:
+        if env_url.startswith("postgres://"):
+            return env_url.replace("postgres://", "postgresql+psycopg://", 1)
+        return env_url
+    db_path = os.environ.get(
+        "MINDBRIDGE_DB_PATH",
+        str((BASE_DIR / "mindbridge.sqlite3").resolve()),
+    )
+    os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+    return f"sqlite:///{Path(db_path).as_posix()}"
+
+
+def get_cors_origins() -> list[str]:
+    raw = os.environ.get(
+        "CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173",
+    )
+    origins = [item.strip() for item in raw.split(",") if item.strip()]
+    return origins or ["http://localhost:5173"]
+
+
+def get_min_analytics_group_size() -> int:
+    try:
+        return max(3, int(os.environ.get("MIN_ANALYTICS_GROUP_SIZE", "5")))
+    except ValueError:
+        return 5
+
+
+class Settings:
+    PROJECT_NAME: str = "MindBridge API"
+    VERSION: str = "2.0.0"
+    TOKEN_LIFETIME_SECONDS: int = 12 * 60 * 60
+    UPLOAD_DIR: Path = BASE_DIR / "uploads"
+
+    @property
+    def database_url(self) -> str:
+        return get_database_url()
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return get_cors_origins()
+
+    @property
+    def admin_email(self) -> str:
+        return os.environ.get("MINDBRIDGE_ADMIN_EMAIL", "").strip().lower()
+
+    @property
+    def admin_password(self) -> str:
+        return os.environ.get("MINDBRIDGE_ADMIN_PASSWORD", "")
+
+    @property
+    def min_group_size(self) -> int:
+        return get_min_analytics_group_size()
+
+
+settings = Settings()

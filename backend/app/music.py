@@ -94,7 +94,6 @@ CATALOG = [
     {"title": "Someone You Loved", "artist": "Lewis Capaldi", "language": "English", "moods": ["sad", "lonely", "anxious"], "genre": "Pop", "reason": "Emotionally honest music for connection during sadness."},
     {"title": "Flowers", "artist": "Miley Cyrus", "language": "English", "moods": ["motivated", "hopeful", "happy"], "genre": "Pop", "reason": "Uplifting pop for reclaiming confidence and optimism."},
     {"title": "Golden", "artist": "Jungkook", "language": "Korean", "moods": ["motivated", "happy", "excited"], "genre": "K-Pop", "reason": "Bright, energetic pop for a productive or cheerful mood."},
-    {"title": "Spring Day", "artist": "BTS", "language": "Korean", "moods": ["sad", "lonely", "hopeful"], "genre": "K-Pop", "reason": "Reflective pop with a gentle message that difficult seasons can change."},
     {"title": "Blue", "artist": "Yung Kai", "language": "English", "moods": ["calm", "sad", "lonely"], "genre": "Indie", "reason": "Gentle indie pop for quiet, emotionally tender moments."},
 ]
 

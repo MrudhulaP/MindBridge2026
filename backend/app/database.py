@@ -1,90 +1,111 @@
 import os
 import secrets
-import sqlite3
 from contextlib import contextmanager
+from sqlalchemy import create_engine, event, inspect, text
+from sqlalchemy.orm import DeclarativeBase, sessionmaker
+
+from app.core.config import settings
 
 
-DATABASE_PATH = os.environ.get(
-    "MINDBRIDGE_DB_PATH",
-    os.path.join(os.path.dirname(__file__), "..", "mindbridge.sqlite3"),
-)
+class Base(DeclarativeBase):
+    pass
+
+
+def _make_engine(url: str):
+    connect_args = {"check_same_thread": False, "timeout": 15} if url.startswith("sqlite") else {}
+    eng = create_engine(url, connect_args=connect_args, pool_pre_ping=True, future=True)
+    if url.startswith("sqlite"):
+        @event.listens_for(eng, "connect")
+        def set_sqlite_pragma(dbapi_connection, _connection_record):
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+    return eng
+
+
+engine = _make_engine(settings.database_url)
+SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+
+def reconfigure_engine(database_url: str | None = None):
+    """Rebind engine/SessionLocal (useful for isolated tests)."""
+    global engine, SessionLocal
+    url = database_url or settings.database_url
+    engine.dispose()
+    engine = _make_engine(url)
+    SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
 
 
 @contextmanager
-def connection():
-    directory = os.path.dirname(os.path.abspath(DATABASE_PATH))
-    os.makedirs(directory, exist_ok=True)
-    conn = sqlite3.connect(DATABASE_PATH, timeout=10)
-    conn.row_factory = sqlite3.Row
+def session_scope():
+    db = SessionLocal()
     try:
-        yield conn
-        conn.commit()
+        yield db
+        db.commit()
     except Exception:
-        conn.rollback()
+        db.rollback()
         raise
     finally:
-        conn.close()
+        db.close()
 
 
-def initialize_database():
-    with connection() as conn:
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS app_config (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS students (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                email TEXT NOT NULL UNIQUE,
-                password_hash TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS appointments (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                student_id INTEGER NOT NULL REFERENCES students(id),
-                counselor TEXT NOT NULL,
-                preferred_date TEXT NOT NULL,
-                preferred_time TEXT NOT NULL,
-                message TEXT NOT NULL DEFAULT '',
-                status TEXT NOT NULL DEFAULT 'pending',
-                created_at TEXT NOT NULL,
-                FOREIGN KEY(student_id) REFERENCES students(id)
-            );
-            CREATE TABLE IF NOT EXISTS checkins (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                student_id INTEGER NOT NULL REFERENCES students(id),
-                mood TEXT NOT NULL DEFAULT '',
-                mood_score REAL NOT NULL DEFAULT 3,
-                overwhelm REAL NOT NULL DEFAULT 3,
-                concentration REAL NOT NULL DEFAULT 3,
-                connection REAL NOT NULL DEFAULT 3,
-                sleep REAL NOT NULL DEFAULT 3,
-                overall REAL NOT NULL DEFAULT 3,
-                note TEXT NOT NULL DEFAULT '',
-                created_at TEXT NOT NULL,
-                FOREIGN KEY(student_id) REFERENCES students(id)
-            );
-            CREATE TABLE IF NOT EXISTS music_preferences (
-                student_id INTEGER PRIMARY KEY REFERENCES students(id),
-                languages TEXT NOT NULL DEFAULT 'Any',
-                genres TEXT NOT NULL DEFAULT 'Any',
-                updated_at TEXT NOT NULL
-            );
-            """
-        )
-        conn.execute(
-            "INSERT OR IGNORE INTO app_config (key, value) VALUES (?, ?)",
-            ("token_secret", secrets.token_urlsafe(48)),
-        )
+def _ensure_legacy_columns():
+    """Non-destructively add new columns if an older SQLite DB already exists."""
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    if "appointments" in tables:
+        cols = {c["name"] for c in inspector.get_columns("appointments")}
+        alter_stmts = []
+        if "counsellor_user_id" not in cols:
+            alter_stmts.append("ALTER TABLE appointments ADD COLUMN counsellor_user_id VARCHAR(36)")
+        if "reason" not in cols:
+            alter_stmts.append("ALTER TABLE appointments ADD COLUMN reason VARCHAR(120) DEFAULT 'General Counselling'")
+        if "mode" not in cols:
+            alter_stmts.append("ALTER TABLE appointments ADD COLUMN mode VARCHAR(20) DEFAULT 'in-person'")
+        if "counsellor_response" not in cols:
+            alter_stmts.append("ALTER TABLE appointments ADD COLUMN counsellor_response TEXT DEFAULT ''")
+        if "private_notes" not in cols:
+            alter_stmts.append("ALTER TABLE appointments ADD COLUMN private_notes TEXT DEFAULT ''")
+        if alter_stmts:
+            with engine.begin() as conn:
+                for stmt in alter_stmts:
+                    conn.execute(text(stmt))
 
 
-def token_secret():
-    with connection() as conn:
-        row = conn.execute(
-            "SELECT value FROM app_config WHERE key = ?", ("token_secret",)
-        ).fetchone()
-    if row is None:
-        raise RuntimeError("Database is not initialized.")
-    return row["value"]
+def initialize_database(seed: bool = True):
+    import app.models  # noqa: F401 - register all SQLAlchemy models
+    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+    Base.metadata.create_all(bind=engine)
+    _ensure_legacy_columns()
+
+    from app.models.system import AppConfig
+    with session_scope() as db:
+        existing = db.get(AppConfig, "token_secret")
+        if existing is None:
+            db.add(AppConfig(key="token_secret", value=secrets.token_urlsafe(48)))
+
+    if seed:
+        from app.db_seed import seed_defaults
+        seed_defaults()
+
+
+def token_secret() -> str:
+    env_secret = os.environ.get("MINDBRIDGE_TOKEN_SECRET", "").strip()
+    if env_secret:
+        return env_secret
+    from app.models.system import AppConfig
+    with session_scope() as db:
+        row = db.get(AppConfig, "token_secret")
+        if row is None:
+            row = AppConfig(key="token_secret", value=secrets.token_urlsafe(48))
+            db.add(row)
+            db.flush()
+        return row.value

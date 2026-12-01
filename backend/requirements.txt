@@ -2,6 +2,13 @@ fastapi
 uvicorn[standard]
 python-dotenv
 pydantic
+sqlalchemy
 scikit-learn
 numpy
+pandas
+joblib
+matplotlib
+seaborn
 python-multipart
+pytest
+httpx
