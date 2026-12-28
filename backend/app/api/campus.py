@@ -441,7 +441,7 @@ def list_peer_group_posts(group_id: str, user: dict = Depends(current_user), db:
 def create_peer_group_post(
     group_id: str,
     data: GroupPostCreateRequest,
-    user: dict = Depends(require_role("student", "counsellor", "coordinator", "admin")),
+    user: dict = Depends(require_role("student", "counsellor", "admin")),
     db: Session = Depends(get_db),
 ):
     group = db.get(PeerSupportGroup, group_id)
@@ -462,7 +462,7 @@ def create_peer_group_post(
     post = GroupPost(
         group_id=group_id,
         author_id=user["sub"],
-        is_announcement=data.is_announcement and user["role"] in {"counsellor", "coordinator", "admin"},
+        is_announcement=data.is_announcement and user["role"] in {"counsellor", "admin"},
         content=data.content.strip(),
     )
     db.add(post)
@@ -499,7 +499,7 @@ def report_group_post(
 
 @router.get("/api/peer-groups/moderation/queue")
 def peer_moderation_queue(
-    user: dict = Depends(require_role("counsellor", "coordinator", "admin")),
+    user: dict = Depends(require_role("counsellor", "admin")),
     db: Session = Depends(get_db),
 ):
     pending_members = db.scalars(
@@ -537,7 +537,7 @@ def peer_moderation_queue(
 @router.post("/api/peer-groups/moderation/act")
 def moderate_peer_group(
     data: GroupModerationRequest,
-    user: dict = Depends(require_role("counsellor", "coordinator", "admin")),
+    user: dict = Depends(require_role("counsellor", "admin")),
     db: Session = Depends(get_db),
 ):
     if data.action in {"approve_member", "reject_member"}:
@@ -642,7 +642,12 @@ def update_my_club(
 ):
     club = _get_coordinator_club(db, user["sub"])
     if data.name is not None:
-        club.name = data.name.strip()
+        new_name = data.name.strip()
+        if new_name != club.name:
+            existing_club = db.scalar(select(Club).where(Club.name == new_name, Club.id != club.id))
+            if existing_club:
+                raise HTTPException(status_code=409, detail="Another club already uses that name.")
+        club.name = new_name
     if data.category is not None:
         club.category = data.category.strip()
     if data.department is not None:

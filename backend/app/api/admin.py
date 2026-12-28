@@ -467,9 +467,18 @@ def admin_dashboard(
 
 
 @router.get("/api/admin/students")
-def admin_list_students(user: dict = Depends(require_role("admin")), db: Session = Depends(get_db)):
-    students = db.scalars(select(User).where(User.role == "student").order_by(desc(User.created_at))).all()
+def admin_list_students(
+    limit: int = 100,
+    offset: int = 0,
+    user: dict = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    all_students = db.scalars(select(User).where(User.role == "student").order_by(desc(User.created_at))).all()
+    safe_limit = max(1, min(limit, 250))
+    safe_offset = max(0, offset)
+    students = all_students[safe_offset:safe_offset + safe_limit]
     return {
+        "total": len(all_students),
         "students": [
             {
                 "id": s.id,

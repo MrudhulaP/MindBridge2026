@@ -380,10 +380,14 @@ def create_appointment(
 @router.get("/api/appointments")
 def list_appointments(
     status: Optional[str] = None,
+    limit: int = 100,
+    offset: int = 0,
     user: dict = Depends(current_user),
     db: Session = Depends(get_db),
 ):
     role = user.get("role")
+    safe_limit = max(1, min(limit, 200))
+    safe_offset = max(0, offset)
 
     def _apply_status_filter(items: list[Appointment]) -> list[Appointment]:
         if not status or status.lower() == "all":
@@ -400,9 +404,11 @@ def list_appointments(
         return [a for a in items if a.status.lower() == norm]
 
     if role in {"admin", "super_admin"}:
-        rows = _apply_status_filter(db.scalars(select(Appointment).order_by(desc(Appointment.created_at))).all())
+        all_rows = _apply_status_filter(db.scalars(select(Appointment).order_by(desc(Appointment.created_at))).all())
+        rows = all_rows[safe_offset:safe_offset + safe_limit]
         users = {u.id: u for u in db.scalars(select(User)).all()}
         return {
+            "total": len(all_rows),
             "appointments": [
                 {
                     "id": a.id,
@@ -423,10 +429,12 @@ def list_appointments(
             ]
         }
     if role == "student":
-        rows = db.scalars(
-            select(Appointment).where(Appointment.student_id == user["sub"]).order_by(desc(Appointment.created_at))
-        ).all()
+        all_rows = _apply_status_filter(
+            db.scalars(select(Appointment).where(Appointment.student_id == user["sub"]).order_by(desc(Appointment.created_at))).all()
+        )
+        rows = all_rows[safe_offset:safe_offset + safe_limit]
         return {
+            "total": len(all_rows),
             "appointments": [
                 {
                     "id": a.id,
@@ -447,13 +455,17 @@ def list_appointments(
             ]
         }
     if role == "counsellor":
-        rows = db.scalars(
-            select(Appointment)
-            .where(or_(Appointment.counsellor_user_id == user["sub"], Appointment.counsellor_user_id.is_(None)))
-            .order_by(desc(Appointment.created_at))
-        ).all()
+        all_rows = _apply_status_filter(
+            db.scalars(
+                select(Appointment)
+                .where(or_(Appointment.counsellor_user_id == user["sub"], Appointment.counsellor_user_id.is_(None)))
+                .order_by(desc(Appointment.created_at))
+            ).all()
+        )
+        rows = all_rows[safe_offset:safe_offset + safe_limit]
         users = {u.id: u for u in db.scalars(select(User)).all()}
         return {
+            "total": len(all_rows),
             "appointments": [
                 {
                     "id": a.id,
@@ -963,6 +975,17 @@ def counsellor_update_appointment(
     notif_msg = ""
 
     if data.action == "confirm":
+        conflict = db.scalar(
+            select(Appointment).where(
+                Appointment.id != appt.id,
+                Appointment.counsellor_user_id == user["sub"],
+                Appointment.preferred_date == appt.preferred_date,
+                Appointment.preferred_time == appt.preferred_time,
+                Appointment.status == "CONFIRMED",
+            )
+        )
+        if conflict is not None:
+            raise HTTPException(status_code=409, detail="You already have a confirmed appointment at this date and time.")
         appt.status = "CONFIRMED"
         notif_title = "Counselling appointment confirmed"
         notif_msg = f"Your session with {user['name']} on {appt.preferred_date} ({appt.preferred_time}) is confirmed."
@@ -975,11 +998,28 @@ def counsellor_update_appointment(
     elif data.action == "suggest_slot":
         if not data.suggested_date or not data.suggested_time:
             raise HTTPException(status_code=422, detail="Suggested date and time are required.")
-        appt.suggested_date = data.suggested_date
-        appt.suggested_time = data.suggested_time
+        try:
+            sugg_date = date.fromisoformat(data.suggested_date)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Choose a valid suggested date.")
+        if sugg_date < date.today():
+            raise HTTPException(status_code=422, detail="Suggested date must be today or in the future.")
+        conflict = db.scalar(
+            select(Appointment).where(
+                Appointment.id != appt.id,
+                Appointment.counsellor_user_id == user["sub"],
+                Appointment.preferred_date == sugg_date.isoformat(),
+                Appointment.preferred_time == data.suggested_time.strip(),
+                Appointment.status == "CONFIRMED",
+            )
+        )
+        if conflict is not None:
+            raise HTTPException(status_code=409, detail="That suggested slot conflicts with an already confirmed appointment.")
+        appt.suggested_date = sugg_date.isoformat()
+        appt.suggested_time = data.suggested_time.strip()
         appt.status = "RESCHEDULE_REQUESTED"
         notif_title = "New appointment time suggested"
-        notif_msg = f"{user['name']} suggested moving your session to {data.suggested_date} ({data.suggested_time})."
+        notif_msg = f"{user['name']} suggested moving your session to {appt.suggested_date} ({appt.suggested_time})."
     elif data.action == "complete":
         appt.status = "COMPLETED"
         record_journey_step(
@@ -1095,6 +1135,18 @@ def update_counsellor_availability(
         raise HTTPException(status_code=404, detail="Availability slot not found.")
     if data.start_time >= data.end_time and not data.is_blocked:
         raise HTTPException(status_code=422, detail="End time must be after start time.")
+    existing = db.scalars(
+        select(CounsellorAvailability).where(
+            CounsellorAvailability.id != slot.id,
+            CounsellorAvailability.counsellor_id == user["sub"],
+            CounsellorAvailability.day_of_week == data.day_of_week,
+            CounsellorAvailability.specific_date == data.specific_date.strip(),
+            CounsellorAvailability.is_blocked == data.is_blocked,
+        )
+    ).all()
+    for s in existing:
+        if not data.is_blocked and not (data.end_time <= s.start_time or data.start_time >= s.end_time):
+            raise HTTPException(status_code=409, detail="This time slot overlaps with an existing availability window.")
     slot.day_of_week = data.day_of_week
     slot.specific_date = data.specific_date.strip()
     slot.start_time = data.start_time.strip()
