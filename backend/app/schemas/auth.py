@@ -64,3 +64,15 @@ class ProfileUpdateRequest(BaseModel):
 class ConsentUpdateRequest(BaseModel):
     scope: str = Field(min_length=3, max_length=64)
     granted: bool
+
+
+class SuperAdminSetupRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=10, max_length=128)
+
+
+class AcceptAdminInviteRequest(BaseModel):
+    token: str = Field(min_length=12, max_length=256)
+    name: str = Field(min_length=2, max_length=120)
+    password: str = Field(min_length=10, max_length=128)

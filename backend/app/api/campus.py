@@ -3,6 +3,7 @@ import io
 import json
 import os
 import uuid
+from datetime import date
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -67,7 +68,13 @@ class EventUpdateRequest(BaseModel):
     capacity: Optional[int] = Field(default=None, ge=1, le=5000)
     registration_deadline: Optional[str] = None
     banner_url: Optional[str] = None
-    status: Optional[str] = None  # published | cancelled
+    interest_tags: Optional[List[str]] = None
+    target_departments: Optional[List[str]] = None
+    status: Optional[str] = None  # published | hidden | cancelled
+
+
+class RegistrationStatusRequest(BaseModel):
+    status: str  # registered | attended | cancelled
 
 
 class AnnouncementCreateRequest(BaseModel):
@@ -194,7 +201,7 @@ def list_events(
 
     reg_counts: dict[str, int] = {}
     my_regs: set[str] = set()
-    for r in db.scalars(select(EventRegistration).where(EventRegistration.status == "registered")).all():
+    for r in db.scalars(select(EventRegistration).where(EventRegistration.status.in_(["registered", "attended"]))).all():
         reg_counts[r.event_id] = reg_counts.get(r.event_id, 0) + 1
         if r.student_id == user["sub"]:
             my_regs.add(r.event_id)
@@ -237,7 +244,7 @@ def register_for_event(event_id: str, user: dict = Depends(require_role("student
         raise HTTPException(status_code=404, detail="Event not available.")
 
     active_regs = db.scalars(
-        select(EventRegistration).where(EventRegistration.event_id == event_id, EventRegistration.status == "registered")
+        select(EventRegistration).where(EventRegistration.event_id == event_id, EventRegistration.status.in_(["registered", "attended"]))
     ).all()
     if any(r.student_id == user["sub"] for r in active_regs):
         return {"status": "registered", "message": "You are already registered for this event."}
@@ -652,11 +659,33 @@ def update_my_club(
     return {"club": {"id": club.id, "name": club.name, "category": club.category, "status": club.status}}
 
 
+@router.post("/api/coordinator/club/submit")
+def submit_club_for_approval(
+    user: dict = Depends(require_role("coordinator")),
+    db: Session = Depends(get_db),
+):
+    club = _get_coordinator_club(db, user["sub"])
+    if club.status == "approved":
+        return {"id": club.id, "status": club.status, "message": "Your club is already approved."}
+    club.status = "pending"
+    for admin_user in db.scalars(select(User).where(User.role.in_(["admin", "super_admin"]), User.status == "active")).all():
+        create_notification(
+            db,
+            user_id=admin_user.id,
+            category="club",
+            title="Club submitted for review",
+            message=f"{user['name']} submitted '{club.name}' for administrator approval.",
+            link="/institution",
+        )
+    db.commit()
+    return {"id": club.id, "status": club.status, "message": "Club submitted for administrator approval."}
+
+
 @router.get("/api/coordinator/events")
 def list_coordinator_events(user: dict = Depends(require_role("coordinator")), db: Session = Depends(get_db)):
     club = _get_coordinator_club(db, user["sub"])
     events = db.scalars(select(Event).where(Event.club_id == club.id).order_by(desc(Event.event_date))).all()
-    regs = db.scalars(select(EventRegistration).where(EventRegistration.status == "registered")).all()
+    regs = db.scalars(select(EventRegistration).where(EventRegistration.status.in_(["registered", "attended"]))).all()
     counts: dict[str, int] = {}
     for r in regs:
         counts[r.event_id] = counts.get(r.event_id, 0) + 1
@@ -674,6 +703,8 @@ def list_coordinator_events(user: dict = Depends(require_role("coordinator")), d
                 "registered_count": counts.get(e.id, 0),
                 "registration_deadline": e.registration_deadline,
                 "banner_url": e.banner_url,
+                "interest_tags": json.loads(e.interest_tags_json or "[]"),
+                "target_departments": json.loads(e.target_departments_json or "[]"),
                 "status": e.status,
             }
             for e in events
@@ -727,6 +758,10 @@ def update_coordinator_event(
         val = getattr(data, field)
         if val is not None:
             setattr(ev, field, val.strip() if isinstance(val, str) else val)
+    if data.interest_tags is not None:
+        ev.interest_tags_json = json.dumps(data.interest_tags)
+    if data.target_departments is not None:
+        ev.target_departments_json = json.dumps(data.target_departments)
 
     # Notify registered participants of updates/cancellations
     regs = db.scalars(
@@ -743,6 +778,22 @@ def update_coordinator_event(
         )
     db.commit()
     return {"id": ev.id, "status": ev.status, "title": ev.title}
+
+
+@router.delete("/api/coordinator/events/{event_id}")
+def delete_coordinator_event(
+    event_id: str,
+    user: dict = Depends(require_role("coordinator")),
+    db: Session = Depends(get_db),
+):
+    club = _get_coordinator_club(db, user["sub"])
+    ev = db.get(Event, event_id)
+    if ev is None or ev.club_id != club.id:
+        raise HTTPException(status_code=404, detail="Event not found.")
+    db.delete(ev)
+    log_activity(db, user_id=user["sub"], actor_role="coordinator", action="event_deleted", target_type="event", target_id=event_id)
+    db.commit()
+    return {"deleted": True, "id": event_id}
 
 
 @router.get("/api/coordinator/memberships")
@@ -844,6 +895,89 @@ def export_event_registrations_csv(
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=event_registrations.csv"},
     )
+
+
+@router.patch("/api/coordinator/registrations/{registration_id}")
+def update_registration_attendance(
+    registration_id: str,
+    data: RegistrationStatusRequest,
+    user: dict = Depends(require_role("coordinator")),
+    db: Session = Depends(get_db),
+):
+    club = _get_coordinator_club(db, user["sub"])
+    reg = db.get(EventRegistration, registration_id)
+    if reg is None:
+        raise HTTPException(status_code=404, detail="Registration not found.")
+    ev = db.get(Event, reg.event_id)
+    if ev is None or ev.club_id != club.id:
+        raise HTTPException(status_code=403, detail="You can only manage registrations for your own club events.")
+    if data.status not in {"registered", "attended", "cancelled"}:
+        raise HTTPException(status_code=422, detail="Invalid registration status.")
+    reg.status = data.status
+    if data.status == "attended":
+        record_journey_step(
+            db,
+            student_id=reg.student_id,
+            step_key="connect",
+            title=f"Attended campus event: {ev.title}",
+            detail=f"{club.name} · {ev.event_date}",
+            reference_type="event",
+            reference_id=ev.id,
+        )
+    db.commit()
+    return {"id": reg.id, "status": reg.status}
+
+
+@router.get("/api/coordinator/participation")
+def coordinator_participation_history(
+    user: dict = Depends(require_role("coordinator")),
+    db: Session = Depends(get_db),
+):
+    club = _get_coordinator_club(db, user["sub"])
+    events = db.scalars(select(Event).where(Event.club_id == club.id).order_by(desc(Event.event_date))).all()
+    today_iso = date.today().isoformat()
+    regs = (
+        db.scalars(select(EventRegistration).where(EventRegistration.event_id.in_([e.id for e in events]))).all()
+        if events
+        else []
+    )
+    by_event: dict[str, dict[str, int]] = {}
+    for r in regs:
+        bucket = by_event.setdefault(r.event_id, {"registered": 0, "attended": 0, "cancelled": 0})
+        if r.status in bucket:
+            bucket[r.status] += 1
+
+    upcoming = []
+    previous = []
+    for e in events:
+        counts = by_event.get(e.id, {"registered": 0, "attended": 0, "cancelled": 0})
+        item = {
+            "id": e.id,
+            "title": e.title,
+            "category": e.category,
+            "event_date": e.event_date,
+            "event_time": e.event_time,
+            "venue": e.venue,
+            "capacity": e.capacity,
+            "status": e.status,
+            "registered_count": counts["registered"] + counts["attended"],
+            "attended_count": counts["attended"],
+            "cancelled_count": counts["cancelled"],
+        }
+        if e.event_date >= today_iso:
+            upcoming.append(item)
+        else:
+            previous.append(item)
+
+    return {
+        "upcoming_events": upcoming,
+        "previous_events": previous,
+        "summary": {
+            "total_events": len(events),
+            "total_registrations": sum(c["registered"] + c["attended"] for c in by_event.values()),
+            "total_attended": sum(c["attended"] for c in by_event.values()),
+        },
+    }
 
 
 @router.get("/api/coordinator/announcements")

@@ -20,6 +20,7 @@ pip-delete-this-directory.txt
 *.log
 backend/*.sqlite3
 backend/*.db
+/mindbridge.sqlite3
 
 # Node / React
 node_modules/

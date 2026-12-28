@@ -9,6 +9,8 @@ from app.models.users import (
 from app.models.wellbeing import (
     Assessment,
     AssessmentResponse,
+    ChatConversation,
+    ChatMessage,
     ModelPrediction,
     MoodCheckin,
     MusicPreference,
@@ -21,6 +23,7 @@ from app.models.wellbeing import (
 )
 from app.models.counselling import (
     Appointment,
+    CounsellingNote,
     CounsellorAvailability,
     FollowUp,
     SupportPlan,
@@ -38,6 +41,7 @@ from app.models.campus import (
     StudentInterest,
 )
 from app.models.system import (
+    AdminInvitation,
     AnonymousSurvey,
     AnonymousSurveyResponse,
     AppConfig,
@@ -64,9 +68,12 @@ __all__ = [
     "ModelPrediction",
     "MusicPreference",
     "VibesActivityLog",
+    "ChatConversation",
+    "ChatMessage",
     "CounsellorAvailability",
     "Appointment",
     "SupportPlan",
+    "CounsellingNote",
     "FollowUp",
     "Club",
     "ClubMembership",
@@ -84,4 +91,5 @@ __all__ = [
     "NotificationPreference",
     "AnonymousSurvey",
     "AnonymousSurveyResponse",
+    "AdminInvitation",
 ]

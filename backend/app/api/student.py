@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.auth import require_role
 from app.database import get_db
 from app.ml_model import compute_support_level, get_model_evaluation_summary, predict_dataset_profile
-from app.models.campus import Event, EventRegistration, StudentInterest
+from app.models.campus import Club, ClubAnnouncement, ClubMembership, Event, EventRegistration, StudentInterest
 from app.models.counselling import Appointment, FollowUp, SupportPlan
 from app.models.system import AnonymousSurvey, AnonymousSurveyResponse
 from app.models.users import StudentProfile, User
@@ -61,6 +61,21 @@ class CheckInRequest(BaseModel):
     overall: Optional[float] = None
     overall_wellbeing: Optional[float] = None
     note: Optional[str] = Field(default="", max_length=2000)
+    checkin_date: Optional[str] = None
+
+
+class CheckInUpdateRequest(BaseModel):
+    mood_label: Optional[str] = Field(default=None, max_length=48)
+    mood_score: Optional[float] = Field(default=None, ge=1, le=5)
+    academic_pressure: Optional[float] = Field(default=None, ge=1, le=5)
+    stress_level: Optional[float] = Field(default=None, ge=1, le=5)
+    sleep_quality: Optional[float] = Field(default=None, ge=1, le=5)
+    energy_level: Optional[float] = Field(default=None, ge=1, le=5)
+    study_life_balance: Optional[float] = Field(default=None, ge=1, le=5)
+    concentration: Optional[float] = Field(default=None, ge=1, le=5)
+    social_connection: Optional[float] = Field(default=None, ge=1, le=5)
+    overall_wellbeing: Optional[float] = Field(default=None, ge=1, le=5)
+    note: Optional[str] = Field(default=None, max_length=2000)
 
 
 class AnalyzeRequest(BaseModel):
@@ -239,7 +254,12 @@ def submit_checkin(
         "mood_label": mood_label,
     }
     ml_result = compute_support_level(normalized)
-    today_iso = date.today().isoformat()
+    target_date_iso = date.today().isoformat()
+    if data.checkin_date:
+        try:
+            target_date_iso = date.fromisoformat(data.checkin_date).isoformat()
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Invalid check-in date format.")
 
     row = MoodCheckin(
         student_id=user["sub"],
@@ -257,7 +277,7 @@ def submit_checkin(
         support_level=ml_result["support_level"],
         well_being_score=ml_result["well_being_score"],
         note=(data.note or "").strip(),
-        checkin_date=today_iso,
+        checkin_date=target_date_iso,
     )
     db.add(row)
     db.flush()
@@ -344,6 +364,74 @@ def list_checkins(limit: int = 50, user: dict = Depends(require_role("student"))
         .limit(min(limit, 200))
     ).all()
     return {"checkins": [_serialize_checkin(r) for r in rows]}
+
+
+@router.put("/api/checkins/{checkin_id}")
+def update_checkin(
+    checkin_id: str,
+    data: CheckInUpdateRequest,
+    user: dict = Depends(require_role("student")),
+    db: Session = Depends(get_db),
+):
+    row = db.get(MoodCheckin, checkin_id)
+    if row is None or row.student_id != user["sub"]:
+        raise HTTPException(status_code=404, detail="Mood entry not found.")
+
+    if data.mood_label is not None:
+        row.mood_label = data.mood_label.strip() or row.mood_label
+    if data.mood_score is not None:
+        row.mood_score = float(data.mood_score)
+    if data.academic_pressure is not None:
+        row.academic_pressure = float(data.academic_pressure)
+    if data.stress_level is not None:
+        row.stress_level = float(data.stress_level)
+    if data.sleep_quality is not None:
+        row.sleep_quality = float(data.sleep_quality)
+    if data.energy_level is not None:
+        row.energy_level = float(data.energy_level)
+    if data.study_life_balance is not None:
+        row.study_life_balance = float(data.study_life_balance)
+    if data.concentration is not None:
+        row.concentration = float(data.concentration)
+    if data.social_connection is not None:
+        row.social_connection = float(data.social_connection)
+    if data.overall_wellbeing is not None:
+        row.overall_wellbeing = float(data.overall_wellbeing)
+    if data.note is not None:
+        row.note = data.note.strip()
+
+    ml_res = compute_support_level(
+        {
+            "mood": row.mood_score,
+            "academic_pressure": row.academic_pressure,
+            "stress_level": row.stress_level,
+            "sleep_quality": row.sleep_quality,
+            "energy_level": row.energy_level,
+            "study_life_balance": row.study_life_balance,
+            "concentration": row.concentration,
+            "social_connection": row.social_connection,
+            "overall_wellbeing": row.overall_wellbeing,
+        }
+    )
+    row.support_level = ml_res["support_level"]
+    row.well_being_score = ml_res["well_being_score"]
+    db.commit()
+    db.refresh(row)
+    return {"checkin": _serialize_checkin(row)}
+
+
+@router.delete("/api/checkins/{checkin_id}")
+def delete_checkin(
+    checkin_id: str,
+    user: dict = Depends(require_role("student")),
+    db: Session = Depends(get_db),
+):
+    row = db.get(MoodCheckin, checkin_id)
+    if row is None or row.student_id != user["sub"]:
+        raise HTTPException(status_code=404, detail="Mood entry not found.")
+    db.delete(row)
+    db.commit()
+    return {"deleted": True, "id": checkin_id}
 
 
 @router.post("/api/analyze")
@@ -603,11 +691,14 @@ def student_progress(
     calendar_days: dict[str, dict] = {}
     for c in checkins:
         calendar_days[c.checkin_date] = {
+            "id": c.id,
             "date": c.checkin_date,
             "mood": c.mood_label,
+            "mood_score": c.mood_score,
             "well_being_score": c.well_being_score,
             "stress_level": c.stress_level,
             "academic_pressure": c.academic_pressure,
+            "sleep_quality": c.sleep_quality,
             "support_level": c.support_level,
             "note": c.note,
             "reflection_preview": None,
@@ -1373,15 +1464,60 @@ def list_student_support_plans(user: dict = Depends(require_role("student")), db
                 "counsellor_name": counsellors.get(p.counsellor_id, "Campus Counsellor"),
                 "summary": p.student_visible_summary,
                 "suggested_activities": json.loads(p.suggested_activities_json or "[]"),
+                "goals": json.loads(p.goals_json or "[]"),
                 "academic_referrals": p.academic_referrals,
                 "peer_recommendations": p.peer_recommendations,
                 "checkin_cadence": p.checkin_cadence,
+                "outcome_notes": p.outcome_notes,
                 "status": p.status,
                 "created_at": p.created_at.isoformat(),
             }
             for p in plans
         ]
     }
+
+
+@router.get("/api/student/announcements")
+def list_student_club_announcements(user: dict = Depends(require_role("student")), db: Session = Depends(get_db)):
+    joined_club_ids = {
+        m.club_id
+        for m in db.scalars(
+            select(ClubMembership).where(ClubMembership.student_id == user["sub"], ClubMembership.status == "approved")
+        ).all()
+    }
+    registered_event_ids = {
+        r.event_id
+        for r in db.scalars(
+            select(EventRegistration).where(
+                EventRegistration.student_id == user["sub"],
+                EventRegistration.status.in_(["registered", "attended"]),
+            )
+        ).all()
+    }
+    clubs = {c.id: c.name for c in db.scalars(select(Club).where(Club.status == "approved")).all()}
+    anns = db.scalars(select(ClubAnnouncement).order_by(desc(ClubAnnouncement.created_at)).limit(40)).all()
+    visible = []
+    for a in anns:
+        if a.club_id not in clubs:
+            continue
+        if a.audience == "event_participants":
+            if a.event_id not in registered_event_ids and a.club_id not in joined_club_ids:
+                continue
+        else:
+            if a.club_id not in joined_club_ids:
+                continue
+        visible.append(
+            {
+                "id": a.id,
+                "club_id": a.club_id,
+                "club_name": clubs[a.club_id],
+                "title": a.title,
+                "message": a.message,
+                "audience": a.audience,
+                "created_at": a.created_at.isoformat(),
+            }
+        )
+    return {"announcements": visible}
 
 
 # ---------------------------------------------------------------------------

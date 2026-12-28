@@ -92,14 +92,19 @@ export default function CheckIn() {
   const navigate = useNavigate()
   const { dispatch, showToast } = useApp()
   const [step, setStep] = useState(0)
+  const [cadence, setCadence] = useState('daily')
   const [selectedMood, setSelectedMood] = useState('')
+  const [submitError, setSubmitError] = useState('')
   const [answers, setAnswers] = useState({
     mood: 3,
     overwhelm: 3,
+    stress_level: 3,
     concentration: 3,
     connection: 3,
     social_support: 3,
     sleep: 3,
+    energy_level: 3,
+    study_life_balance: 3,
     overall: 3,
     mood_label: '',
     note: '',
@@ -128,15 +133,20 @@ export default function CheckIn() {
 
   const submit = async () => {
     setLoading(true)
+    setSubmitError('')
     try {
-      await api.submitCheckIn(answers)
+      const payload = { ...answers, cadence }
+      await api.submitCheckIn(payload)
       showToast('Check-in saved securely.', 'success')
+      dispatch({ type: 'SET_ASSESSMENT', payload })
+      navigate('/express')
     } catch (error) {
-      showToast('The backend is unavailable. Your check-in is saved on this device.', 'info')
+      const msg = error.message || 'Could not save check-in. Please try again.'
+      setSubmitError(msg)
+      showToast(msg, 'error')
+    } finally {
+      setLoading(false)
     }
-    dispatch({ type: 'SET_ASSESSMENT', payload: answers })
-    setLoading(false)
-    navigate('/express')
   }
 
   const goBack = () => setStep(previous => Math.max(0, previous - 1))
@@ -174,11 +184,25 @@ export default function CheckIn() {
               <p className="text-calm-500 leading-relaxed max-w-md">
                 Your feelings matter. Take a few moments to understand how you're doing right now.
               </p>
-              <div className="mt-8 flex flex-wrap gap-3 text-sm text-calm-600">
+              <div className="mt-6 flex flex-wrap gap-2">
+                {['daily', 'weekly'].map(c => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setCadence(c)}
+                    className={`px-3.5 py-2 rounded-xl border text-xs font-semibold capitalize transition-all ${
+                      cadence === c ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-calm-700 border-calm-200'
+                    }`}
+                  >
+                    {c} check-in
+                  </button>
+                ))}
+              </div>
+              <div className="mt-5 flex flex-wrap gap-3 text-sm text-calm-600">
                 <span className="badge bg-calm-50 border border-calm-200">Private</span>
                 <span className="badge bg-calm-50 border border-calm-200">No right or wrong answers</span>
               </div>
-              <button onClick={goNext} className="btn-primary mt-9 px-6 py-3">
+              <button onClick={goNext} className="btn-primary mt-8 px-6 py-3">
                 Begin check-in <ArrowRight size={17} />
               </button>
             </div>
@@ -264,6 +288,25 @@ export default function CheckIn() {
             maxLength={2000}
             placeholder="A short note about what has been affecting your well-being..."
           />
+          <div className="grid sm:grid-cols-3 gap-3 mt-5 pt-4 border-t border-calm-100">
+            <label className="text-xs font-medium text-calm-600">
+              Stress level: <strong>{answers.stress_level}/5</strong>
+              <input type="range" min={1} max={5} value={answers.stress_level} onChange={e => setAnswers(p => ({ ...p, stress_level: Number(e.target.value) }))} className="w-full mt-1 accent-brand-600" />
+            </label>
+            <label className="text-xs font-medium text-calm-600">
+              Energy level: <strong>{answers.energy_level}/5</strong>
+              <input type="range" min={1} max={5} value={answers.energy_level} onChange={e => setAnswers(p => ({ ...p, energy_level: Number(e.target.value) }))} className="w-full mt-1 accent-brand-600" />
+            </label>
+            <label className="text-xs font-medium text-calm-600">
+              Study-life balance: <strong>{answers.study_life_balance}/5</strong>
+              <input type="range" min={1} max={5} value={answers.study_life_balance} onChange={e => setAnswers(p => ({ ...p, study_life_balance: Number(e.target.value) }))} className="w-full mt-1 accent-brand-600" />
+            </label>
+          </div>
+          {submitError && (
+            <p role="alert" className="mt-4 text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5">
+              {submitError}
+            </p>
+          )}
           <div className="mt-4 flex items-start gap-3 rounded-xl bg-teal-50 border border-teal-100 p-4">
             <Sparkles size={18} className="text-teal-600 shrink-0 mt-0.5" />
             <p className="text-sm text-teal-800">Your answers will help generate a gentle summary and relevant support suggestions.</p>

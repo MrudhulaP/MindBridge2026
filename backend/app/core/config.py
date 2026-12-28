@@ -65,5 +65,29 @@ class Settings:
     def min_group_size(self) -> int:
         return get_min_analytics_group_size()
 
+    @property
+    def ai_provider(self) -> str:
+        return os.environ.get("AI_PROVIDER", "auto").strip().lower()
+
+    @property
+    def ai_model(self) -> str:
+        return os.environ.get("AI_MODEL", "").strip()
+
+    @property
+    def gemini_api_key(self) -> str:
+        return os.environ.get("GEMINI_API_KEY", "").strip()
+
+    @property
+    def openai_api_key(self) -> str:
+        return os.environ.get("OPENAI_API_KEY", "").strip()
+
+    @property
+    def ai_api_key(self) -> str:
+        return os.environ.get("AI_API_KEY", "").strip()
+
+    @property
+    def ai_base_url(self) -> str:
+        return os.environ.get("AI_BASE_URL", "").strip()
+
 
 settings = Settings()

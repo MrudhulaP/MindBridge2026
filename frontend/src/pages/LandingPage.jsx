@@ -60,6 +60,18 @@ export default function LandingPage() {
           </div>
           <div className="flex items-center gap-3">
             <button
+              onClick={() => navigate('/login?portal=counsellor')}
+              className="hidden sm:inline text-sm text-calm-600 hover:text-calm-900 font-medium transition-colors"
+            >
+              Counsellor
+            </button>
+            <button
+              onClick={() => navigate('/login?portal=coordinator')}
+              className="hidden sm:inline text-sm text-calm-600 hover:text-calm-900 font-medium transition-colors"
+            >
+              Clubs
+            </button>
+            <button
               onClick={() => navigate('/admin/login')}
               className="text-sm text-calm-600 hover:text-calm-900 font-medium transition-colors"
             >
@@ -69,7 +81,7 @@ export default function LandingPage() {
               onClick={() => navigate('/login')}
               className="btn-primary text-sm py-2 px-4"
             >
-              Student sign in
+              Sign in
             </button>
           </div>
         </div>

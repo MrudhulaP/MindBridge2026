@@ -86,8 +86,11 @@ def current_user(
         raise HTTPException(status_code=401, detail="Your session has expired. Please sign in again.")
 
     # Env-configured root admin is valid as long as credentials exist
-    if payload.get("role") == "admin" and payload.get("sub") == "admin":
-        return payload
+    if payload.get("role") in {"admin", "super_admin"} and payload.get("sub") == "admin":
+        return {
+            **payload,
+            "is_super_admin": True,
+        }
 
     user = db.get(User, str(payload.get("sub")))
     if user is None:
@@ -102,16 +105,29 @@ def current_user(
         "role": user.role,
         "name": user.name,
         "email": user.email,
+        "is_super_admin": user.role == "super_admin" or user.id == "admin",
     }
 
 
 def require_role(*allowed_roles: str):
     def check_role(user: dict = Depends(current_user)) -> dict:
-        if user.get("role") not in allowed_roles:
-            raise HTTPException(
-                status_code=403,
-                detail="You do not have permission to access this resource.",
-            )
-        return user
+        role = user.get("role")
+        if role in allowed_roles:
+            return user
+        if role == "super_admin" and "admin" in allowed_roles:
+            return user
+        raise HTTPException(
+            status_code=403,
+            detail="You do not have permission to access this resource.",
+        )
 
     return check_role
+
+
+def require_super_admin(user: dict = Depends(current_user)) -> dict:
+    if user.get("is_super_admin") or user.get("role") == "super_admin" or user.get("sub") == "admin":
+        return user
+    raise HTTPException(
+        status_code=403,
+        detail="Super Admin permission is required for this action.",
+    )

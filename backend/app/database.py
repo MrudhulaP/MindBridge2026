@@ -78,6 +78,17 @@ def _ensure_legacy_columns():
             with engine.begin() as conn:
                 for stmt in alter_stmts:
                     conn.execute(text(stmt))
+    if "support_plans" in tables:
+        sp_cols = {c["name"] for c in inspector.get_columns("support_plans")}
+        sp_alters = []
+        if "goals_json" not in sp_cols:
+            sp_alters.append("ALTER TABLE support_plans ADD COLUMN goals_json TEXT DEFAULT '[]'")
+        if "outcome_notes" not in sp_cols:
+            sp_alters.append("ALTER TABLE support_plans ADD COLUMN outcome_notes TEXT DEFAULT ''")
+        if sp_alters:
+            with engine.begin() as conn:
+                for stmt in sp_alters:
+                    conn.execute(text(stmt))
 
 
 def initialize_database(seed: bool = True):

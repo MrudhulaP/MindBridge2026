@@ -75,3 +75,17 @@ class AnonymousSurveyResponse(Base):
     most_needed_resource: Mapped[str] = mapped_column(String(80), nullable=False, default="Academic mentoring")
     optional_feedback: Mapped[str] = mapped_column(Text, nullable=False, default="")
     submitted_date: Mapped[str] = mapped_column(String(10), nullable=False)  # YYYY-MM-DD (coarse bucket only)
+
+
+class AdminInvitation(Base):
+    """One-time secure invitation token created by a Super Admin to onboard another Admin."""
+    __tablename__ = "admin_invitations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    email: Mapped[str] = mapped_column(String(254), nullable=False, index=True)
+    role: Mapped[str] = mapped_column(String(32), nullable=False, default="admin")  # admin | super_admin
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    invited_by: Mapped[str] = mapped_column(String(64), nullable=False, default="super_admin")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)

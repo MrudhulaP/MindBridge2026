@@ -85,10 +85,11 @@ export default function Analysis() {
   const score = Number(result.well_being_score || 3)
   const scorePercent = Math.max(0, Math.min(100, (score / 5) * 100))
   const moodLabel = assessment.mood_label || result.mood_overview || 'Current mood'
-  const sleepScore = Number(assessment.sleep || 3)
-  const socialScore = Number(assessment.social_support || assessment.connection || 3)
-  const overwhelmScore = Number(assessment.overwhelm || 3)
+  const sleepScore = Number(assessment.sleep_quality || assessment.sleep || 3)
+  const socialScore = Number(assessment.social_connection || assessment.social_support || assessment.connection || 3)
+  const overwhelmScore = Number(assessment.academic_pressure || assessment.overwhelm || 3)
   const supportAreas = (result.support_areas || []).filter(Boolean)
+  const safety = result.safety_resources
 
   return (
     <div className="page-container max-w-5xl mx-auto">
@@ -122,6 +123,21 @@ export default function Analysis() {
             </p>
           </div>
 
+          {result.crisis_detected && safety && (
+            <div role="alert" className="card p-5 mb-6 bg-red-50 border-red-200">
+              <p className="font-bold text-red-900 text-sm mb-1">Immediate Support &amp; Crisis Resources</p>
+              <p className="text-xs text-red-800 leading-relaxed mb-3">{safety.message}</p>
+              <div className="grid sm:grid-cols-2 gap-2">
+                {(safety.contacts || []).map(c => (
+                  <div key={c.label} className="bg-white rounded-xl border border-red-200 px-3 py-2 flex items-center justify-between">
+                    <span className="text-xs font-medium text-calm-800">{c.label}</span>
+                    <span className="text-sm font-bold text-red-700">{c.number}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="grid lg:grid-cols-[1.35fr_0.65fr] gap-5 mb-5">
             <div className={`card p-6 bg-gradient-to-br ${LEVEL_STYLES[level]}`}>
               <p className="text-xs font-semibold uppercase tracking-wider text-calm-500 mb-2">Overall well-being summary</p>
@@ -145,6 +161,11 @@ export default function Analysis() {
               </div>
               <p className="text-xl font-bold text-calm-900">{moodLabel}</p>
               <p className="text-sm text-calm-500 mt-1">{result.concern || 'General emotional well-being'}</p>
+              {result.explanation && (
+                <p className="text-xs text-calm-500 mt-3 leading-relaxed border-t border-calm-100 pt-3">
+                  {result.explanation}
+                </p>
+              )}
             </div>
           </div>
 

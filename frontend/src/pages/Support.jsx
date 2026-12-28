@@ -1,314 +1,436 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   BookOpen, Users, GraduationCap, HeartHandshake,
   ArrowRight, ExternalLink, PhoneCall, Globe,
-  CheckCircle2, Sparkles
+  CheckCircle2, Bookmark, ClipboardCheck, FlaskConical, ChevronDown, ChevronUp
 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
+import { api } from '../lib/api'
 
-const supportCategories = {
+const CATEGORY_META = {
   'self-help': {
     id: 'self-help',
     icon: BookOpen,
     title: 'Self-Help',
-    tagline: 'Practical resources for managing academic pressure',
+    tagline: 'Practical exercises and guides for day-to-day pressure',
     color: 'border-t-brand-400',
     iconBg: 'bg-brand-50 text-brand-600',
-    action: 'Explore resources',
-    resources: [
-      {
-        id: 'breathing',
-        title: 'Breathing exercises',
-        type: 'Exercise',
-        duration: '3 min',
-        description: 'Try a four-square breathing cycle to slow your heartbeat and settle racing thoughts before a deadline or exam.',
-        steps: ['Inhale for 4 counts.', 'Hold for 4 counts.', 'Exhale for 4 counts.', 'Pause for 4 counts and repeat 4 times.'],
-      },
-      {
-        id: 'grounding',
-        title: 'Grounding exercises',
-        type: 'Practice',
-        duration: '5 min',
-        description: 'Use the 5-4-3-2-1 method to reconnect with your senses when overwhelm spikes.',
-        steps: ['Notice 5 things you can see.', 'Name 4 things you can feel.', 'Hear 3 sounds.', 'Smell 2 scents.', 'Focus on 1 thing you can taste.'],
-      },
-      {
-        id: 'journaling',
-        title: 'Guided journaling',
-        type: 'Reflection',
-        duration: '7 min',
-        description: 'Write a short prompt to organise stress, identify triggers and clarify the next step.',
-        steps: ['What is happening right now?', 'What am I feeling physically?', 'What is one thing I can control next?', 'What support do I need?'],
-      },
-      {
-        id: 'sleep',
-        title: 'Sleep hygiene resources',
-        type: 'Wellness',
-        duration: '4 min',
-        description: 'Reduce stress before bed with a calmer wind-down routine and screen-light boundaries.',
-        steps: ['Dim screens 30 minutes before bed.', 'Lower the room light.', 'Do a short breathing routine.', 'Set one calming intention for tomorrow.'],
-      },
-    ],
   },
-  'peer': {
+  peer: {
     id: 'peer',
     icon: Users,
     title: 'Peer Support',
-    tagline: 'Connect with trained peer listeners and support groups',
+    tagline: 'Moderated peer-support circles and community spaces',
     color: 'border-t-teal-400',
     iconBg: 'bg-teal-50 text-teal-600',
-    action: 'Connect with peers',
-    resources: [
-      {
-        id: 'peer-listener',
-        title: 'Peer listener program',
-        type: 'Service',
-        duration: 'Weekly slots',
-        description: 'Meet a trained peer listener for a check-in and a calm space to talk through pressure or uncertainty.',
-        steps: ['Choose a time slot that works for you.', 'Share what is weighing on you.', 'Leave with one practical next step.'],
-      },
-      {
-        id: 'study-buddy',
-        title: 'Study buddy network',
-        type: 'Group',
-        duration: 'On demand',
-        description: 'Find a study partner to break down workloads, share tasks and stay accountable without stress spirals.',
-        steps: ['Pick your course or deadline.', 'Match with a peer who shares a similar schedule.', 'Plan one check-in and one shared goal.'],
-      },
-      {
-        id: 'wellness-circle',
-        title: 'Wellness circles',
-        type: 'Group',
-        duration: 'Weekly',
-        description: 'Join small, facilitated conversations designed for connection and low-pressure check-ins.',
-        steps: ['Attend one circle at a time.', 'Bring one update or one question.', 'Listen and reflect with your group.'],
-      },
-    ],
   },
   academic: {
     id: 'academic',
     icon: GraduationCap,
     title: 'Academic Support',
-    tagline: 'Explore mentoring, tutoring, and academic guidance',
+    tagline: 'Mentoring, study planning, and workload tools',
     color: 'border-t-purple-400',
     iconBg: 'bg-purple-50 text-purple-600',
-    action: 'Explore academic tools',
-    resources: [
-      {
-        id: 'mentor',
-        title: 'Academic mentoring',
-        type: 'Guidance',
-        duration: 'Booked session',
-        description: 'Talk through workload planning, deadlines and study habits with a mentor who can help structure next steps.',
-        steps: ['Choose a mentoring slot.', 'Share your current challenges.', 'Build a realistic study plan.'],
-      },
-      {
-        id: 'study-workshop',
-        title: 'Study skills workshop',
-        type: 'Workshop',
-        duration: 'Thursday',
-        description: 'Learn prioritisation, revision planning and time-blocking techniques that are realistic for busy student weeks.',
-        steps: ['Attend the workshop.', 'Apply one technique to your current timetable.', 'Review what felt manageable.'],
-      },
-      {
-        id: 'time-management',
-        title: 'Time-management techniques',
-        type: 'Resource',
-        duration: 'Always open',
-        description: 'Turn big tasks into smaller, trackable steps and create a study rhythm that is sustainable.',
-        steps: ['Write your current workload.', 'Break it into 25-minute blocks.', 'Schedule break periods and review progress.'],
-      },
-    ],
   },
   professional: {
     id: 'professional',
     icon: HeartHandshake,
     title: 'Professional Support',
-    tagline: 'Find counselling and professional support',
+    tagline: 'Qualified campus counselling and urgent helplines',
     color: 'border-t-amber-400',
     iconBg: 'bg-amber-50 text-amber-600',
-    action: 'Book a counselling session',
-    resources: [
-      {
-        id: 'counselling',
-        title: 'Counselling information',
-        type: 'Service',
-        duration: 'Mon–Fri',
-        description: 'Learn how counselling works, what to expect and when it may help you make sense of a difficult period.',
-        steps: ['Review the support overview.', 'Identify the type of help you need.', 'Request a consultation if helpful.'],
-      },
-      {
-        id: 'therapy',
-        title: 'Online therapy access',
-        type: 'Digital',
-        duration: 'On demand',
-        description: 'Use secure, private online sessions to talk through stress, anxiety and emotional fatigue at a manageable pace.',
-        steps: ['Choose a preferred support option.', 'Share your concerns in a private session.', 'Follow up with the support plan agreed with your counsellor.'],
-      },
-      {
-        id: 'crisis',
-        title: 'Crisis support guidance',
-        type: 'Urgent',
-        duration: '24/7',
-        description: 'If you are in immediate danger or feel unable to keep yourself safe, contact emergency services or a crisis helpline right away.',
-        steps: ['Move to a safe place if possible.', 'Contact emergency services or crisis support.', 'Tell someone you trust and ask them to stay with you.'],
-      },
-    ],
+  },
+  campus: {
+    id: 'campus',
+    icon: Globe,
+    title: 'Campus Life',
+    tagline: 'Clubs, workshops, and interest communities',
+    color: 'border-t-indigo-400',
+    iconBg: 'bg-indigo-50 text-indigo-600',
+  },
+  emergency: {
+    id: 'emergency',
+    icon: PhoneCall,
+    title: '24/7 Crisis Helplines',
+    tagline: 'Immediate human crisis support directories',
+    color: 'border-t-rose-500',
+    iconBg: 'bg-rose-50 text-rose-600',
   },
 }
 
-const supportOrder = ['self-help', 'peer', 'academic', 'professional']
+const PRIMARY_TABS = ['all', 'self-help', 'peer', 'academic', 'professional', 'campus', 'emergency']
 
 export default function Support() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { state } = useApp()
+  const { state, showToast } = useApp()
   const concern = state.analysisResult?.concern
-  const [selectedCategory, setSelectedCategory] = useState(searchParams.get('category') || 'self-help')
-  const [completed, setCompleted] = useState({})
 
-  useEffect(() => {
-    const category = searchParams.get('category') || 'self-help'
-    setSelectedCategory(category)
-  }, [searchParams])
+  const [selectedCategory, setSelectedCategory] = useState(searchParams.get('category') || 'all')
+  const [resources, setResources] = useState([])
+  const [supportPlans, setSupportPlans] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
-  const activeCategory = supportCategories[selectedCategory] || supportCategories['self-help']
+  // Experimental ML Research Explorer (kept strictly separate from check-in scoring)
+  const [mlOpen, setMlOpen] = useState(false)
+  const [mlInfo, setMlInfo] = useState(null)
+  const [mlForm, setMlForm] = useState({
+    age: 20,
+    gender: 'Female',
+    academic_pressure: 3,
+    cgpa: 7.8,
+    study_satisfaction: 3,
+    sleep_duration: '5-6 hours',
+    dietary_habits: 'Moderate',
+    degree: 'B.Tech',
+    suicidal_thoughts: 'No',
+    work_study_hours: 7,
+    financial_stress: 2,
+    family_history: 'No',
+  })
+  const [mlPred, setMlPred] = useState(null)
+  const [mlLoading, setMlLoading] = useState(false)
 
-  const openCategory = (categoryId) => {
-    setSelectedCategory(categoryId)
-    setSearchParams({ category: categoryId })
+  const loadData = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const [resData, planData] = await Promise.all([
+        api.getSupportResources(),
+        api.getStudentSupportPlans().catch(() => ({ support_plans: [] })),
+      ])
+      setResources(resData.resources || [])
+      setSupportPlans(planData.support_plans || [])
+    } catch (err) {
+      setError(err.message || 'Could not load support resources.')
+    } finally {
+      setLoading(false)
+    }
   }
 
-  const toggleCompleted = (resourceId) => {
-    setCompleted(prev => ({ ...prev, [resourceId]: !prev[resourceId] }))
+  useEffect(() => {
+    loadData()
+  }, [])
+
+  useEffect(() => {
+    const cat = searchParams.get('category') || 'all'
+    setSelectedCategory(cat)
+  }, [searchParams])
+
+  const openCategory = (cat) => {
+    setSelectedCategory(cat)
+    setSearchParams(cat === 'all' ? {} : { category: cat })
+  }
+
+  const toggleResource = async (resourceId, action) => {
+    try {
+      const res = await api.toggleSupportResource(resourceId, action)
+      setResources(prev =>
+        prev.map(r => (r.id === resourceId ? { ...r, saved: res.saved, completed: res.completed } : r))
+      )
+      showToast(
+        action === 'save'
+          ? (res.saved ? 'Resource saved' : 'Removed from saved')
+          : (res.completed ? 'Marked completed' : 'Marked incomplete'),
+        'success'
+      )
+    } catch (err) {
+      showToast(err.message || 'Action failed.', 'error')
+    }
+  }
+
+  const filteredResources = useMemo(() => {
+    if (selectedCategory === 'all') return resources
+    return resources.filter(r => r.category === selectedCategory)
+  }, [resources, selectedCategory])
+
+  const openMlExplorer = async () => {
+    const next = !mlOpen
+    setMlOpen(next)
+    if (next && !mlInfo) {
+      try {
+        const info = await api.getMlModelInfo()
+        setMlInfo(info)
+      } catch {
+        setMlInfo(null)
+      }
+    }
+  }
+
+  const runMlDemo = async (e) => {
+    e.preventDefault()
+    setMlLoading(true)
+    try {
+      const res = await api.predictDatasetProfile(mlForm)
+      setMlPred(res)
+    } catch (err) {
+      showToast(err.message || 'Model prediction failed.', 'error')
+    } finally {
+      setMlLoading(false)
+    }
   }
 
   return (
-    <div className="page-container">
-      <div className="mb-8">
-        <h1 className="section-title mb-1">Support that fits what you're going through</h1>
-        {concern ? (
-          <p className="text-calm-500 text-sm">
-            Based on your check-in, we've highlighted resources relevant to <strong className="text-calm-700">{concern}</strong>.
-          </p>
-        ) : (
-          <p className="text-calm-500 text-sm">
-            Explore the support options available to you.
-          </p>
-        )}
+    <div className="page-container fade-in">
+      <div className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="section-title mb-1">Support that fits what you&apos;re going through</h1>
+          {concern ? (
+            <p className="text-calm-500 text-sm">
+              Based on your recent reflection, we&apos;ve highlighted options relevant to <strong className="text-calm-700">{concern}</strong>.
+            </p>
+          ) : (
+            <p className="text-calm-500 text-sm">
+              Explore institution-approved self-help, academic, peer, and professional support resources.
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => navigate('/appointments')} className="btn-primary text-sm">
+            Book Counselling <ArrowRight size={15} />
+          </button>
+        </div>
       </div>
 
-      <div className="grid sm:grid-cols-2 gap-5 mb-8">
-        {supportOrder.map(categoryId => {
-          const category = supportCategories[categoryId]
-          const Icon = category.icon
-          const isActive = selectedCategory === category.id
+      {error && (
+        <div role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
 
-          return (
-            <button
-              key={category.id}
-              onClick={() => openCategory(category.id)}
-              className={`card border-t-4 ${category.color} p-6 text-left hover:shadow-md transition-shadow ${isActive ? 'ring-2 ring-brand-200' : ''}`}
-            >
-              <div className="flex items-start gap-4 mb-4">
-                <div className={`w-11 h-11 rounded-xl ${category.iconBg} flex items-center justify-center shrink-0`}>
-                  <Icon size={20} />
+      {/* Counsellor-Shared Support Plans */}
+      {supportPlans.length > 0 && (
+        <section className="card p-6 mb-8 border-brand-200 bg-brand-50/30">
+          <div className="flex items-center gap-2 mb-4">
+            <ClipboardCheck size={18} className="text-brand-700" />
+            <div>
+              <h2 className="font-semibold text-calm-900">Your Personalized Support Plans</h2>
+              <p className="text-xs text-calm-500">Shared with you by your campus counsellor (private counsellor notes are never shown)</p>
+            </div>
+          </div>
+          <div className="grid md:grid-cols-2 gap-4">
+            {supportPlans.map(plan => (
+              <article key={plan.id} className="bg-white rounded-2xl border border-calm-200 p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="font-semibold text-calm-900">{plan.title}</h3>
+                    <p className="text-xs text-calm-500 mt-0.5">With {plan.counsellor_name} · Cadence: {plan.checkin_cadence}</p>
+                  </div>
+                  <span className={`badge capitalize ${plan.status === 'completed' ? 'bg-teal-50 text-teal-700' : 'bg-brand-50 text-brand-700'}`}>
+                    {plan.status}
+                  </span>
                 </div>
-                <div className="flex-1">
-                  <h3 className="font-semibold text-calm-900 text-base">{category.title}</h3>
-                  <p className="text-sm text-calm-500 mt-0.5 leading-relaxed">{category.tagline}</p>
-                </div>
-              </div>
+                {plan.summary && <p className="text-sm text-calm-700 mt-3">{plan.summary}</p>}
+                {plan.suggested_activities?.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {plan.suggested_activities.map(act => (
+                      <span key={act} className="badge bg-calm-100 text-calm-700">{act}</span>
+                    ))}
+                  </div>
+                )}
+                {plan.academic_referrals && (
+                  <p className="text-xs text-calm-600 mt-2"><strong>Academic guidance:</strong> {plan.academic_referrals}</p>
+                )}
+                {plan.peer_recommendations && (
+                  <p className="text-xs text-calm-600 mt-1"><strong>Peer connection:</strong> {plan.peer_recommendations}</p>
+                )}
+                {plan.outcome_notes && (
+                  <p className="text-xs text-teal-700 mt-2 bg-teal-50 rounded-lg px-2.5 py-1.5"><strong>Progress update:</strong> {plan.outcome_notes}</p>
+                )}
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
-              <div className="space-y-2 mb-5">
-                {category.resources.map(resource => (
-                  <div key={resource.id} className="flex items-center justify-between gap-3 py-2 border-b border-calm-100 last:border-0">
+      {/* Category Filter Pills */}
+      <div className="flex flex-wrap gap-2 mb-6">
+        {PRIMARY_TABS.map(cat => (
+          <button
+            key={cat}
+            onClick={() => openCategory(cat)}
+            className={`px-3.5 py-2 rounded-full text-xs sm:text-sm font-medium transition-all ${
+              selectedCategory === cat
+                ? 'bg-brand-600 text-white shadow-sm'
+                : 'bg-white border border-calm-200 text-calm-700 hover:bg-calm-50'
+            }`}
+          >
+            {cat === 'all' ? 'All Support Areas' : CATEGORY_META[cat]?.title || cat}
+          </button>
+        ))}
+      </div>
+
+      {/* Resource Cards */}
+      {loading ? (
+        <div className="grid lg:grid-cols-2 gap-4 mb-8">
+          {[1, 2, 3, 4].map(i => <div key={i} className="card h-56 animate-pulse bg-calm-100" />)}
+        </div>
+      ) : filteredResources.length === 0 ? (
+        <div className="card p-10 text-center mb-8">
+          <p className="text-sm text-calm-500">No support resources found in this category.</p>
+        </div>
+      ) : (
+        <div className="grid lg:grid-cols-2 gap-5 mb-8">
+          {filteredResources.map(resource => {
+            const meta = CATEGORY_META[resource.category] || CATEGORY_META['self-help']
+            const Icon = meta.icon
+            return (
+              <article key={resource.id} className={`card border-t-4 ${meta.color} p-5 flex flex-col`}>
+                <div className="flex items-start justify-between gap-3 mb-3">
+                  <div className="flex items-start gap-3">
+                    <div className={`w-10 h-10 rounded-xl ${meta.iconBg} flex items-center justify-center shrink-0`}>
+                      <Icon size={18} />
+                    </div>
                     <div>
-                      <p className="text-sm text-calm-800 font-medium">{resource.title}</p>
-                      <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                        <span className="badge bg-calm-100 text-calm-500 text-xs py-0.5">{resource.type}</span>
+                      <h3 className="font-semibold text-calm-900">{resource.title}</h3>
+                      <div className="flex items-center gap-2 mt-1 flex-wrap">
+                        <span className="badge bg-calm-100 text-calm-600">{resource.resource_type}</span>
                         <span className="text-xs text-calm-400">{resource.duration}</span>
                       </div>
                     </div>
-                    <ExternalLink size={14} className="text-calm-300 shrink-0" />
                   </div>
-                ))}
-              </div>
-
-              <span className="btn-primary w-full justify-center text-sm py-2">
-                {category.id === 'professional' ? 'Request counselling' : category.action} <ArrowRight size={14} />
-              </span>
-            </button>
-          )
-        })}
-      </div>
-
-      <div className="card p-6 mb-8">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-5">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-calm-400 mb-1">Selected area</p>
-            <h2 className="text-2xl font-semibold text-calm-900">{activeCategory.title}</h2>
-          </div>
-          {activeCategory.id === 'professional' ? (
-            <button onClick={() => navigate('/appointments')} className="btn-primary text-sm">
-              Request an appointment <ArrowRight size={14} />
-            </button>
-          ) : (
-            <button onClick={() => navigate('/dashboard')} className="btn-secondary text-sm">
-              Back to dashboard
-            </button>
-          )}
-        </div>
-
-        <div className="grid lg:grid-cols-2 gap-4">
-          {activeCategory.resources.map(resource => {
-            const isDone = !!completed[resource.id]
-
-            return (
-              <div key={resource.id} className="border border-calm-200 rounded-2xl p-4 bg-calm-50/50">
-                <div className="flex items-start justify-between gap-3 mb-3">
-                  <div>
-                    <h3 className="font-semibold text-calm-900">{resource.title}</h3>
-                    <div className="flex items-center gap-2 mt-1 flex-wrap">
-                      <span className="badge bg-white text-calm-600">{resource.type}</span>
-                      <span className="text-xs text-calm-400">{resource.duration}</span>
-                    </div>
-                  </div>
-                  {isDone && <CheckCircle2 size={18} className="text-green-600 shrink-0" />}
+                  {resource.completed && <CheckCircle2 size={18} className="text-teal-600 shrink-0" />}
                 </div>
+
+                {resource.why_suggested && (
+                  <p className="text-xs text-brand-700 bg-brand-50 border border-brand-100 rounded-lg px-2.5 py-1.5 mb-3">
+                    Suggested for you: {resource.why_suggested}
+                  </p>
+                )}
 
                 <p className="text-sm text-calm-600 leading-relaxed mb-3">{resource.description}</p>
 
-                <ol className="space-y-1.5 mb-4 text-sm text-calm-700 list-decimal list-inside">
-                  {resource.steps.map(step => (
-                    <li key={step}>{step}</li>
-                  ))}
-                </ol>
+                {resource.steps?.length > 0 && (
+                  <ol className="space-y-1.5 mb-4 text-sm text-calm-700 list-decimal list-inside flex-1">
+                    {resource.steps.map(step => <li key={step}>{step}</li>)}
+                  </ol>
+                )}
 
-                <div className="flex flex-wrap gap-2">
-                  <button onClick={() => toggleCompleted(resource.id)} className={isDone ? 'btn-secondary text-xs' : 'btn-primary text-xs'}>
-                    {isDone ? 'Completed' : 'Mark complete'}
+                <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-calm-100 mt-auto">
+                  <button
+                    onClick={() => toggleResource(resource.id, 'complete')}
+                    className={resource.completed ? 'btn-secondary text-xs py-1.5 px-3' : 'btn-primary text-xs py-1.5 px-3'}
+                  >
+                    <CheckCircle2 size={13} /> {resource.completed ? 'Completed' : 'Mark complete'}
                   </button>
-
-                  {activeCategory.id === 'professional' && resource.id === 'counselling' ? (
-                    <button onClick={() => navigate('/appointments')} className="btn-secondary text-xs">
-                      Book a session
+                  <button
+                    onClick={() => toggleResource(resource.id, 'save')}
+                    className={`btn-secondary text-xs py-1.5 px-3 ${resource.saved ? 'border-brand-300 bg-brand-50 text-brand-700' : ''}`}
+                  >
+                    <Bookmark size={13} /> {resource.saved ? 'Saved' : 'Save'}
+                  </button>
+                  {resource.category === 'professional' && (
+                    <button onClick={() => navigate('/appointments')} className="btn-ghost text-xs py-1.5 px-3">
+                      Request session →
                     </button>
-                  ) : null}
-
-                  {activeCategory.id === 'peer' && resource.id === 'peer-listener' ? (
-                    <button onClick={() => navigate('/support?category=peer')} className="btn-secondary text-xs">
-                      View peer channels
+                  )}
+                  {resource.category === 'peer' && (
+                    <button onClick={() => navigate('/campus-connect?tab=circles')} className="btn-ghost text-xs py-1.5 px-3">
+                      Open Peer Circles →
                     </button>
-                  ) : null}
+                  )}
+                  {resource.external_url && (
+                    <a
+                      href={resource.external_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn-ghost text-xs py-1.5 px-3 ml-auto"
+                    >
+                      Open link <ExternalLink size={12} />
+                    </a>
+                  )}
                 </div>
-              </div>
+              </article>
             )
           })}
         </div>
+      )}
+
+      {/* Experimental ML Dataset Research Section (strictly separated) */}
+      <div className="card p-5 mb-8">
+        <button
+          type="button"
+          onClick={openMlExplorer}
+          className="w-full flex items-center justify-between gap-3 text-left"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
+              <FlaskConical size={18} />
+            </div>
+            <div>
+              <h3 className="font-semibold text-calm-900 text-sm">Academic ML Research Demonstration (Experimental)</h3>
+              <p className="text-xs text-calm-500">
+                Separate from your personal check-ins — demonstrates the Student Depression Dataset model evaluation (non-diagnostic).
+              </p>
+            </div>
+          </div>
+          {mlOpen ? <ChevronUp size={18} className="text-calm-400" /> : <ChevronDown size={18} className="text-calm-400" />}
+        </button>
+
+        {mlOpen && (
+          <div className="mt-5 pt-5 border-t border-calm-100 space-y-5">
+            {mlInfo?.available && (
+              <div className="grid sm:grid-cols-2 gap-3 text-xs">
+                {mlInfo.models?.map(m => (
+                  <div key={m.model_name} className="rounded-xl border border-calm-200 bg-calm-50 p-3">
+                    <p className="font-semibold text-calm-900">{m.model_name}</p>
+                    <p className="text-calm-600 mt-1">
+                      Accuracy: {(m.accuracy * 100).toFixed(1)}% · F1: {(m.f1_score * 100).toFixed(1)}% · ROC-AUC: {m.roc_auc}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <form onSubmit={runMlDemo} className="grid sm:grid-cols-3 gap-3 text-xs">
+              <label className="font-medium text-calm-700">
+                Academic Pressure (0–5)
+                <input type="number" min={0} max={5} step={1} className="input-field mt-1 py-2 text-sm" value={mlForm.academic_pressure} onChange={e => setMlForm(p => ({ ...p, academic_pressure: Number(e.target.value) }))} />
+              </label>
+              <label className="font-medium text-calm-700">
+                Study Satisfaction (0–5)
+                <input type="number" min={0} max={5} step={1} className="input-field mt-1 py-2 text-sm" value={mlForm.study_satisfaction} onChange={e => setMlForm(p => ({ ...p, study_satisfaction: Number(e.target.value) }))} />
+              </label>
+              <label className="font-medium text-calm-700">
+                Sleep Duration
+                <select className="input-field mt-1 py-2 text-sm" value={mlForm.sleep_duration} onChange={e => setMlForm(p => ({ ...p, sleep_duration: e.target.value }))}>
+                  <option>Less than 5 hours</option>
+                  <option>5-6 hours</option>
+                  <option>7-8 hours</option>
+                  <option>More than 8 hours</option>
+                </select>
+              </label>
+              <label className="font-medium text-calm-700">
+                Work/Study Hours per Day
+                <input type="number" min={0} max={16} className="input-field mt-1 py-2 text-sm" value={mlForm.work_study_hours} onChange={e => setMlForm(p => ({ ...p, work_study_hours: Number(e.target.value) }))} />
+              </label>
+              <label className="font-medium text-calm-700">
+                Financial Stress (0–5)
+                <input type="number" min={0} max={5} className="input-field mt-1 py-2 text-sm" value={mlForm.financial_stress} onChange={e => setMlForm(p => ({ ...p, financial_stress: Number(e.target.value) }))} />
+              </label>
+              <div className="flex items-end">
+                <button disabled={mlLoading} className="btn-secondary w-full justify-center text-xs py-2.5">
+                  {mlLoading ? 'Estimating…' : 'Run Dataset Estimate'}
+                </button>
+              </div>
+            </form>
+
+            {mlPred && (
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 text-xs space-y-1.5">
+                <p className="font-semibold text-indigo-900">
+                  Experimental Support Tier: {mlPred.support_need_tier} (Model: {mlPred.model_name}, Probability: {(mlPred.risk_probability * 100).toFixed(1)}%)
+                </p>
+                <p className="text-indigo-800">Factors: {(mlPred.contributing_factors || []).join(', ')}</p>
+                <p className="text-calm-600 italic">{mlPred.disclaimer}</p>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
+      {/* Emergency Banner */}
       <div className="card p-5 bg-red-50 border-red-200">
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
           <div className="flex-1">
@@ -317,22 +439,26 @@ export default function Support() {
               <span className="text-sm font-semibold text-red-800">Need immediate support?</span>
             </div>
             <p className="text-xs text-red-700 leading-relaxed">
-              If you are in crisis or feel unsafe, use a trusted crisis resource or contact emergency services in your area right away.
+              MindBridge does not provide emergency intervention. If you feel unsafe or in crisis, contact 112 (India Emergency), Tele-MANAS at 14416 / 1-800-891-4416, or 988 (International).
             </p>
           </div>
           <div className="flex gap-2 shrink-0">
-            <button
-              onClick={() => window.open('https://988lifeline.org/', '_blank', 'noopener,noreferrer')}
+            <a
+              href="https://telemanas.mohfw.gov.in/"
+              target="_blank"
+              rel="noreferrer"
               className="flex items-center gap-1.5 bg-red-600 hover:bg-red-700 text-white text-sm font-medium px-4 py-2 rounded-xl transition-colors"
             >
-              <PhoneCall size={14} /> Crisis support
-            </button>
-            <button
-              onClick={() => navigate('/support?category=professional')}
+              <PhoneCall size={14} /> Tele-MANAS
+            </a>
+            <a
+              href="https://988lifeline.org/"
+              target="_blank"
+              rel="noreferrer"
               className="flex items-center gap-1.5 bg-white hover:bg-red-50 text-red-700 text-sm font-medium px-4 py-2 rounded-xl border border-red-200 transition-colors"
             >
-              <Globe size={14} /> Resources
-            </button>
+              <Globe size={14} /> 988 Lifeline
+            </a>
           </div>
         </div>
       </div>

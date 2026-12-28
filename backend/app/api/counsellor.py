@@ -11,6 +11,7 @@ from app.auth import current_user, require_role
 from app.database import get_db
 from app.models.counselling import (
     Appointment,
+    CounsellingNote,
     CounsellorAvailability,
     FollowUp,
     SupportPlan,
@@ -21,7 +22,7 @@ from app.models.users import (
     StudentProfile,
     User,
 )
-from app.models.wellbeing import MoodCheckin, StudentReflection
+from app.models.wellbeing import MoodCheckin, StudentReflection, SupportJourneyEvent
 from app.services.audit import log_activity
 from app.services.notifications import create_notification
 from app.services.recommendations import record_journey_step
@@ -71,7 +72,10 @@ class CounsellorFollowUpRequest(BaseModel):
 
 
 class CounsellorFollowUpUpdateRequest(BaseModel):
-    status: str  # pending | completed | disabled
+    status: Optional[str] = None  # pending | completed | disabled
+    due_date: Optional[str] = None
+    frequency: Optional[str] = None
+    prompt_message: Optional[str] = Field(default=None, max_length=500)
     counsellor_notes: Optional[str] = Field(default=None, max_length=2000)
 
 
@@ -80,10 +84,54 @@ class SupportPlanCreateRequest(BaseModel):
     title: str = Field(min_length=2, max_length=160)
     student_visible_summary: str = Field(default="", max_length=3000)
     suggested_activities: List[str] = Field(default_factory=list)
+    goals: List[dict] = Field(default_factory=list)
     academic_referrals: str = Field(default="", max_length=1000)
     peer_recommendations: str = Field(default="", max_length=1000)
     checkin_cadence: str = Field(default="Weekly", max_length=48)
+    outcome_notes: str = Field(default="", max_length=2000)
     counsellor_private_notes: str = Field(default="", max_length=4000)
+
+
+class SupportPlanUpdateRequest(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=2, max_length=160)
+    student_visible_summary: Optional[str] = Field(default=None, max_length=3000)
+    suggested_activities: Optional[List[str]] = None
+    goals: Optional[List[dict]] = None
+    academic_referrals: Optional[str] = Field(default=None, max_length=1000)
+    peer_recommendations: Optional[str] = Field(default=None, max_length=1000)
+    checkin_cadence: Optional[str] = Field(default=None, max_length=48)
+    outcome_notes: Optional[str] = Field(default=None, max_length=2000)
+    counsellor_private_notes: Optional[str] = Field(default=None, max_length=4000)
+    status: Optional[str] = None  # active | completed | paused
+
+
+class CounsellingNoteCreateRequest(BaseModel):
+    student_id: str
+    appointment_id: Optional[str] = None
+    title: str = Field(default="Session note", min_length=2, max_length=160)
+    content: str = Field(min_length=2, max_length=6000)
+    tags: List[str] = Field(default_factory=list)
+
+
+class CounsellingNoteUpdateRequest(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=2, max_length=160)
+    content: Optional[str] = Field(default=None, min_length=2, max_length=6000)
+    tags: Optional[List[str]] = None
+
+
+class CounsellorScheduleAppointmentRequest(BaseModel):
+    student_id: str
+    preferred_date: str
+    preferred_time: str = Field(min_length=1, max_length=48)
+    reason: str = Field(default="Counselling follow-up session", max_length=160)
+    mode: str = Field(default="in-person")
+    response_message: str = Field(default="", max_length=1000)
+
+
+class CounsellorJourneyAddRequest(BaseModel):
+    step_key: str = Field(default="support", max_length=48)
+    title: str = Field(min_length=2, max_length=160)
+    detail: str = Field(default="", max_length=500)
 
 
 def _authorized_student_ids(db: Session, counsellor_id: str) -> set[str]:
@@ -146,6 +194,75 @@ def list_approved_counsellors(user: dict = Depends(current_user), db: Session = 
             }
         )
     return {"counsellors": result}
+
+
+@router.get("/api/counsellors/{counsellor_id}/slots")
+def get_counsellor_date_slots(
+    counsellor_id: str,
+    date_str: str,
+    user: dict = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        target_date = date.fromisoformat(date_str)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Provide a valid YYYY-MM-DD date.")
+
+    counsellor = db.get(User, counsellor_id)
+    if counsellor is None or counsellor.role != "counsellor" or counsellor.status != "active":
+        raise HTTPException(status_code=404, detail="Counsellor not found.")
+
+    dow = target_date.weekday()
+    slots = db.scalars(
+        select(CounsellorAvailability).where(CounsellorAvailability.counsellor_id == counsellor_id)
+    ).all()
+
+    is_date_blocked = any(s.is_blocked and s.specific_date == date_str for s in slots)
+    if is_date_blocked:
+        return {"date": date_str, "is_blocked": True, "available_slots": [], "booked_slots": []}
+
+    matching = [
+        s for s in slots
+        if not s.is_blocked and (s.specific_date == date_str or (not s.specific_date and s.day_of_week == dow))
+    ]
+
+    # Generate 45-min / hourly bookable labels from windows
+    candidate_times: list[str] = []
+    for s in matching:
+        try:
+            sh, sm = map(int, s.start_time.split(":"))
+            eh, em = map(int, s.end_time.split(":"))
+            cur = sh * 60 + sm
+            end = eh * 60 + em
+            while cur + 45 <= end:
+                hh, mm = divmod(cur, 60)
+                ampm = "AM" if hh < 12 else "PM"
+                disp_h = hh if 1 <= hh <= 12 else (12 if hh % 12 == 0 else hh % 12)
+                label = f"{disp_h:02d}:{mm:02d} {ampm}"
+                if label not in candidate_times:
+                    candidate_times.append(label)
+                cur += 60
+        except ValueError:
+            label = f"{s.start_time} - {s.end_time}"
+            if label not in candidate_times:
+                candidate_times.append(label)
+
+    booked = {
+        a.preferred_time
+        for a in db.scalars(
+            select(Appointment).where(
+                Appointment.counsellor_user_id == counsellor_id,
+                Appointment.preferred_date == date_str,
+                Appointment.status.in_(["REQUESTED", "CONFIRMED", "RESCHEDULE_REQUESTED"]),
+            )
+        ).all()
+    }
+    return {
+        "date": date_str,
+        "is_blocked": False,
+        "available_slots": [t for t in candidate_times if t not in booked],
+        "booked_slots": sorted(booked),
+    }
 
 
 @router.post("/api/appointments", status_code=201)
@@ -261,10 +378,29 @@ def create_appointment(
 
 
 @router.get("/api/appointments")
-def list_appointments(user: dict = Depends(current_user), db: Session = Depends(get_db)):
+def list_appointments(
+    status: Optional[str] = None,
+    user: dict = Depends(current_user),
+    db: Session = Depends(get_db),
+):
     role = user.get("role")
-    if role == "admin":
-        rows = db.scalars(select(Appointment).order_by(desc(Appointment.created_at))).all()
+
+    def _apply_status_filter(items: list[Appointment]) -> list[Appointment]:
+        if not status or status.lower() == "all":
+            return items
+        norm = status.strip().lower()
+        if norm == "pending":
+            return [a for a in items if a.status in {"REQUESTED", "RESCHEDULE_REQUESTED"}]
+        if norm == "scheduled":
+            return [a for a in items if a.status == "CONFIRMED"]
+        if norm == "completed":
+            return [a for a in items if a.status == "COMPLETED"]
+        if norm == "cancelled":
+            return [a for a in items if a.status == "CANCELLED"]
+        return [a for a in items if a.status.lower() == norm]
+
+    if role in {"admin", "super_admin"}:
+        rows = _apply_status_filter(db.scalars(select(Appointment).order_by(desc(Appointment.created_at))).all())
         users = {u.id: u for u in db.scalars(select(User)).all()}
         return {
             "appointments": [
@@ -279,6 +415,7 @@ def list_appointments(user: dict = Depends(current_user), db: Session = Depends(
                     "preferred_time": a.preferred_time,
                     "reason": a.reason,
                     "mode": a.mode,
+                    "counsellor_response": a.counsellor_response,
                     "status": a.status,
                     "created_at": a.created_at.isoformat(),
                 }
@@ -416,6 +553,25 @@ def counsellor_dashboard(user: dict = Depends(require_role("counsellor")), db: S
     ).all()
     users = {u.id: u for u in db.scalars(select(User)).all()}
 
+    # Recent consented support alerts (check-ins needing higher support)
+    consented_high = []
+    if authorized_ids:
+        for sid in authorized_ids:
+            if _student_consent_map(db, sid).get("share_checkins_with_counsellor", False):
+                latest = db.scalar(
+                    select(MoodCheckin).where(MoodCheckin.student_id == sid).order_by(desc(MoodCheckin.created_at))
+                )
+                if latest and latest.support_level in {"High", "Moderate"}:
+                    consented_high.append(
+                        {
+                            "student_id": sid,
+                            "student_name": users[sid].name if sid in users else "Student",
+                            "checkin_date": latest.checkin_date,
+                            "support_level": latest.support_level,
+                            "well_being_score": latest.well_being_score,
+                        }
+                    )
+
     return {
         "stats": {
             "assigned_students": len(authorized_ids),
@@ -427,6 +583,7 @@ def counsellor_dashboard(user: dict = Depends(require_role("counsellor")), db: S
         "upcoming_appointments": [
             {
                 "id": a.id,
+                "student_id": a.student_id,
                 "student_name": users[a.student_id].name if a.student_id in users else "Student",
                 "preferred_date": a.preferred_date,
                 "preferred_time": a.preferred_time,
@@ -439,6 +596,7 @@ def counsellor_dashboard(user: dict = Depends(require_role("counsellor")), db: S
         "pending_appointments": [
             {
                 "id": a.id,
+                "student_id": a.student_id,
                 "student_name": users[a.student_id].name if a.student_id in users else "Student",
                 "preferred_date": a.preferred_date,
                 "preferred_time": a.preferred_time,
@@ -457,6 +615,34 @@ def counsellor_dashboard(user: dict = Depends(require_role("counsellor")), db: S
                 "prompt_message": f.prompt_message,
             }
             for f in followups[:6]
+        ],
+        "recent_support_requests": [
+            *[
+                {
+                    "type": "appointment",
+                    "id": a.id,
+                    "student_id": a.student_id,
+                    "student_name": users[a.student_id].name if a.student_id in users else "Student",
+                    "title": a.reason,
+                    "date": a.preferred_date,
+                    "detail": f"{a.preferred_time} · {a.mode}",
+                    "status": a.status,
+                }
+                for a in pending[:4]
+            ],
+            *[
+                {
+                    "type": "checkin_alert",
+                    "id": item["student_id"],
+                    "student_id": item["student_id"],
+                    "student_name": item["student_name"],
+                    "title": f"{item['support_level']} support check-in",
+                    "date": item["checkin_date"],
+                    "detail": f"Well-being {item['well_being_score']}/5 (consented)",
+                    "status": item["support_level"],
+                }
+                for item in consented_high[:4]
+            ],
         ],
     }
 
@@ -563,6 +749,33 @@ def counsellor_student_detail(
         ]
 
     sp = stu.student_profile
+    appts = db.scalars(
+        select(Appointment)
+        .where(Appointment.student_id == stu.id, Appointment.counsellor_user_id == cid)
+        .order_by(desc(Appointment.preferred_date))
+    ).all()
+    plans = db.scalars(
+        select(SupportPlan)
+        .where(SupportPlan.student_id == stu.id, SupportPlan.counsellor_id == cid)
+        .order_by(desc(SupportPlan.created_at))
+    ).all()
+    followups = db.scalars(
+        select(FollowUp)
+        .where(FollowUp.student_id == stu.id, FollowUp.counsellor_id == cid)
+        .order_by(desc(FollowUp.created_at))
+    ).all()
+    notes = db.scalars(
+        select(CounsellingNote)
+        .where(CounsellingNote.student_id == stu.id, CounsellingNote.counsellor_id == cid)
+        .order_by(desc(CounsellingNote.updated_at))
+    ).all()
+    journey = db.scalars(
+        select(SupportJourneyEvent)
+        .where(SupportJourneyEvent.student_id == stu.id)
+        .order_by(desc(SupportJourneyEvent.created_at))
+        .limit(20)
+    ).all()
+
     return {
         "student": {
             "id": stu.id,
@@ -576,7 +789,153 @@ def counsellor_student_detail(
         "consents": consents,
         "checkins": checkins,
         "shared_reflections": shared_reflections,
+        "appointments": [
+            {
+                "id": a.id,
+                "preferred_date": a.preferred_date,
+                "preferred_time": a.preferred_time,
+                "reason": a.reason,
+                "mode": a.mode,
+                "status": a.status,
+                "counsellor_response": a.counsellor_response,
+            }
+            for a in appts
+        ],
+        "support_plans": [
+            {
+                "id": p.id,
+                "title": p.title,
+                "student_visible_summary": p.student_visible_summary,
+                "suggested_activities": json.loads(p.suggested_activities_json or "[]"),
+                "goals": json.loads(p.goals_json or "[]"),
+                "outcome_notes": p.outcome_notes,
+                "checkin_cadence": p.checkin_cadence,
+                "status": p.status,
+                "created_at": p.created_at.isoformat(),
+            }
+            for p in plans
+        ],
+        "followups": [
+            {
+                "id": f.id,
+                "due_date": f.due_date,
+                "frequency": f.frequency,
+                "prompt_message": f.prompt_message,
+                "status": f.status,
+                "counsellor_notes": f.counsellor_notes,
+            }
+            for f in followups
+        ],
+        "private_notes": [
+            {
+                "id": n.id,
+                "title": n.title,
+                "content": n.content,
+                "tags": json.loads(n.tags_json or "[]"),
+                "appointment_id": n.appointment_id,
+                "updated_at": n.updated_at.isoformat(),
+            }
+            for n in notes
+        ],
+        "journey": [
+            {
+                "id": j.id,
+                "step_key": j.step_key,
+                "title": j.title,
+                "detail": j.detail,
+                "created_at": j.created_at.isoformat(),
+            }
+            for j in journey
+        ],
     }
+
+
+@router.post("/api/counsellor/students/{student_id}/journey", status_code=201)
+def counsellor_add_journey_event(
+    student_id: str,
+    data: CounsellorJourneyAddRequest,
+    user: dict = Depends(require_role("counsellor")),
+    db: Session = Depends(get_db),
+):
+    if student_id not in _authorized_student_ids(db, user["sub"]):
+        raise HTTPException(status_code=403, detail="Not authorized for this student.")
+    record_journey_step(
+        db,
+        student_id=student_id,
+        step_key=data.step_key,
+        title=data.title.strip(),
+        detail=data.detail.strip(),
+        reference_type="counsellor",
+        reference_id=user["sub"],
+    )
+    create_notification(
+        db,
+        user_id=student_id,
+        category="support",
+        title="Support journey updated",
+        message=f"{user['name']} added a support milestone: {data.title.strip()}.",
+        link="/progress",
+    )
+    db.commit()
+    return {"recorded": True}
+
+
+@router.post("/api/counsellor/appointments", status_code=201)
+def counsellor_schedule_appointment(
+    data: CounsellorScheduleAppointmentRequest,
+    user: dict = Depends(require_role("counsellor")),
+    db: Session = Depends(get_db),
+):
+    if data.student_id not in _authorized_student_ids(db, user["sub"]):
+        raise HTTPException(status_code=403, detail="You can only schedule appointments with assigned or requesting students.")
+    try:
+        pref_date = date.fromisoformat(data.preferred_date)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Choose a valid date.")
+
+    conflict = db.scalar(
+        select(Appointment).where(
+            Appointment.counsellor_user_id == user["sub"],
+            Appointment.preferred_date == pref_date.isoformat(),
+            Appointment.preferred_time == data.preferred_time.strip(),
+            Appointment.status.in_(["REQUESTED", "CONFIRMED", "RESCHEDULE_REQUESTED"]),
+        )
+    )
+    if conflict:
+        raise HTTPException(status_code=409, detail="You already have an active appointment in that slot.")
+
+    appt = Appointment(
+        student_id=data.student_id,
+        counsellor_user_id=user["sub"],
+        counselor_name=user["name"],
+        preferred_date=pref_date.isoformat(),
+        preferred_time=data.preferred_time.strip(),
+        reason=data.reason.strip() or "Counselling session",
+        mode="online" if data.mode == "online" else "in-person",
+        counsellor_response=data.response_message.strip(),
+        status="CONFIRMED",
+    )
+    db.add(appt)
+    db.flush()
+    create_notification(
+        db,
+        user_id=data.student_id,
+        category="appointment",
+        title="Counselling session scheduled",
+        message=f"{user['name']} scheduled a {appt.mode} session on {appt.preferred_date} ({appt.preferred_time}).",
+        link="/appointments",
+    )
+    record_journey_step(
+        db,
+        student_id=data.student_id,
+        step_key="connect",
+        title=f"Session scheduled with {user['name']}",
+        detail=f"{appt.preferred_date} · {appt.preferred_time}",
+        reference_type="appointment",
+        reference_id=appt.id,
+    )
+    db.commit()
+    return {"id": appt.id, "status": appt.status, "preferred_date": appt.preferred_date, "preferred_time": appt.preferred_time}
 
 
 @router.patch("/api/counsellor/appointments/{appointment_id}")
@@ -688,6 +1047,19 @@ def add_counsellor_availability(
     user: dict = Depends(require_role("counsellor")),
     db: Session = Depends(get_db),
 ):
+    if data.start_time >= data.end_time and not data.is_blocked:
+        raise HTTPException(status_code=422, detail="End time must be after start time.")
+    existing = db.scalars(
+        select(CounsellorAvailability).where(
+            CounsellorAvailability.counsellor_id == user["sub"],
+            CounsellorAvailability.day_of_week == data.day_of_week,
+            CounsellorAvailability.specific_date == data.specific_date.strip(),
+            CounsellorAvailability.is_blocked == data.is_blocked,
+        )
+    ).all()
+    for s in existing:
+        if not data.is_blocked and not (data.end_time <= s.start_time or data.start_time >= s.end_time):
+            raise HTTPException(status_code=409, detail="This time slot overlaps with an existing availability window.")
     slot = CounsellorAvailability(
         counsellor_id=user["sub"],
         day_of_week=data.day_of_week,
@@ -699,6 +1071,36 @@ def add_counsellor_availability(
     db.add(slot)
     db.commit()
     db.refresh(slot)
+    return {
+        "slot": {
+            "id": slot.id,
+            "day_of_week": slot.day_of_week,
+            "specific_date": slot.specific_date,
+            "start_time": slot.start_time,
+            "end_time": slot.end_time,
+            "is_blocked": slot.is_blocked,
+        }
+    }
+
+
+@router.put("/api/counsellor/availability/{slot_id}")
+def update_counsellor_availability(
+    slot_id: str,
+    data: AvailabilityCreateRequest,
+    user: dict = Depends(require_role("counsellor")),
+    db: Session = Depends(get_db),
+):
+    slot = db.get(CounsellorAvailability, slot_id)
+    if slot is None or slot.counsellor_id != user["sub"]:
+        raise HTTPException(status_code=404, detail="Availability slot not found.")
+    if data.start_time >= data.end_time and not data.is_blocked:
+        raise HTTPException(status_code=422, detail="End time must be after start time.")
+    slot.day_of_week = data.day_of_week
+    slot.specific_date = data.specific_date.strip()
+    slot.start_time = data.start_time.strip()
+    slot.end_time = data.end_time.strip()
+    slot.is_blocked = data.is_blocked
+    db.commit()
     return {
         "slot": {
             "id": slot.id,
@@ -819,13 +1221,107 @@ def update_counsellor_followup(
     f = db.get(FollowUp, followup_id)
     if f is None or f.counsellor_id != user["sub"]:
         raise HTTPException(status_code=404, detail="Follow-up not found.")
-    f.status = data.status
-    if data.status == "completed":
-        f.completed_at = datetime.now(timezone.utc)
+    if data.status is not None:
+        f.status = data.status
+        if data.status == "completed":
+            f.completed_at = datetime.now(timezone.utc)
+    if data.due_date is not None:
+        f.due_date = data.due_date
+    if data.frequency is not None:
+        f.frequency = data.frequency
+    if data.prompt_message is not None:
+        f.prompt_message = data.prompt_message.strip()
     if data.counsellor_notes is not None:
         f.counsellor_notes = data.counsellor_notes.strip()
     db.commit()
-    return {"id": f.id, "status": f.status}
+    return {"id": f.id, "status": f.status, "due_date": f.due_date}
+
+
+@router.get("/api/counsellor/notes")
+def list_counselling_notes(
+    student_id: Optional[str] = None,
+    user: dict = Depends(require_role("counsellor")),
+    db: Session = Depends(get_db),
+):
+    stmt = select(CounsellingNote).where(CounsellingNote.counsellor_id == user["sub"])
+    if student_id:
+        stmt = stmt.where(CounsellingNote.student_id == student_id)
+    rows = db.scalars(stmt.order_by(desc(CounsellingNote.updated_at))).all()
+    users = {u.id: u for u in db.scalars(select(User).where(User.role == "student")).all()}
+    return {
+        "notes": [
+            {
+                "id": n.id,
+                "student_id": n.student_id,
+                "student_name": users[n.student_id].name if n.student_id in users else "Student",
+                "appointment_id": n.appointment_id,
+                "title": n.title,
+                "content": n.content,
+                "tags": json.loads(n.tags_json or "[]"),
+                "created_at": n.created_at.isoformat(),
+                "updated_at": n.updated_at.isoformat(),
+            }
+            for n in rows
+        ]
+    }
+
+
+@router.post("/api/counsellor/notes", status_code=201)
+def create_counselling_note(
+    data: CounsellingNoteCreateRequest,
+    user: dict = Depends(require_role("counsellor")),
+    db: Session = Depends(get_db),
+):
+    if data.student_id not in _authorized_student_ids(db, user["sub"]):
+        raise HTTPException(status_code=403, detail="Not authorized to store notes for this student.")
+    note = CounsellingNote(
+        student_id=data.student_id,
+        counsellor_id=user["sub"],
+        appointment_id=data.appointment_id,
+        title=data.title.strip(),
+        content=data.content.strip(),
+        tags_json=json.dumps(data.tags),
+    )
+    db.add(note)
+    log_activity(db, user_id=user["sub"], actor_role="counsellor", action="counselling_note_created", target_type="student", target_id=data.student_id)
+    db.commit()
+    db.refresh(note)
+    return {"id": note.id, "title": note.title, "updated_at": note.updated_at.isoformat()}
+
+
+@router.put("/api/counsellor/notes/{note_id}")
+def update_counselling_note(
+    note_id: str,
+    data: CounsellingNoteUpdateRequest,
+    user: dict = Depends(require_role("counsellor")),
+    db: Session = Depends(get_db),
+):
+    note = db.get(CounsellingNote, note_id)
+    if note is None or note.counsellor_id != user["sub"]:
+        raise HTTPException(status_code=404, detail="Confidential note not found.")
+    if data.title is not None:
+        note.title = data.title.strip()
+    if data.content is not None:
+        note.content = data.content.strip()
+    if data.tags is not None:
+        note.tags_json = json.dumps(data.tags)
+    db.commit()
+    db.refresh(note)
+    return {"id": note.id, "title": note.title, "updated_at": note.updated_at.isoformat()}
+
+
+@router.delete("/api/counsellor/notes/{note_id}")
+def delete_counselling_note(
+    note_id: str,
+    user: dict = Depends(require_role("counsellor")),
+    db: Session = Depends(get_db),
+):
+    note = db.get(CounsellingNote, note_id)
+    if note is None or note.counsellor_id != user["sub"]:
+        raise HTTPException(status_code=404, detail="Confidential note not found.")
+    db.delete(note)
+    db.commit()
+    return {"deleted": True}
 
 
 @router.get("/api/counsellor/support-plans")
@@ -843,9 +1339,11 @@ def list_counsellor_support_plans(user: dict = Depends(require_role("counsellor"
                 "title": p.title,
                 "student_visible_summary": p.student_visible_summary,
                 "suggested_activities": json.loads(p.suggested_activities_json or "[]"),
+                "goals": json.loads(p.goals_json or "[]"),
                 "academic_referrals": p.academic_referrals,
                 "peer_recommendations": p.peer_recommendations,
                 "checkin_cadence": p.checkin_cadence,
+                "outcome_notes": p.outcome_notes,
                 "counsellor_private_notes": p.counsellor_private_notes,
                 "status": p.status,
                 "created_at": p.created_at.isoformat(),
@@ -869,9 +1367,11 @@ def create_support_plan(
         title=data.title.strip(),
         student_visible_summary=data.student_visible_summary.strip(),
         suggested_activities_json=json.dumps(data.suggested_activities),
+        goals_json=json.dumps(data.goals),
         academic_referrals=data.academic_referrals.strip(),
         peer_recommendations=data.peer_recommendations.strip(),
         checkin_cadence=data.checkin_cadence.strip(),
+        outcome_notes=data.outcome_notes.strip(),
         counsellor_private_notes=data.counsellor_private_notes.strip(),
     )
     db.add(plan)
@@ -895,3 +1395,56 @@ def create_support_plan(
     )
     db.commit()
     return {"id": plan.id, "title": plan.title, "status": plan.status}
+
+
+@router.patch("/api/counsellor/support-plans/{plan_id}")
+@router.put("/api/counsellor/support-plans/{plan_id}")
+def update_support_plan(
+    plan_id: str,
+    data: SupportPlanUpdateRequest,
+    user: dict = Depends(require_role("counsellor")),
+    db: Session = Depends(get_db),
+):
+    plan = db.get(SupportPlan, plan_id)
+    if plan is None or plan.counsellor_id != user["sub"]:
+        raise HTTPException(status_code=404, detail="Support plan not found.")
+    if data.title is not None:
+        plan.title = data.title.strip()
+    if data.student_visible_summary is not None:
+        plan.student_visible_summary = data.student_visible_summary.strip()
+    if data.suggested_activities is not None:
+        plan.suggested_activities_json = json.dumps(data.suggested_activities)
+    if data.goals is not None:
+        plan.goals_json = json.dumps(data.goals)
+    if data.academic_referrals is not None:
+        plan.academic_referrals = data.academic_referrals.strip()
+    if data.peer_recommendations is not None:
+        plan.peer_recommendations = data.peer_recommendations.strip()
+    if data.checkin_cadence is not None:
+        plan.checkin_cadence = data.checkin_cadence.strip()
+    if data.outcome_notes is not None:
+        plan.outcome_notes = data.outcome_notes.strip()
+    if data.counsellor_private_notes is not None:
+        plan.counsellor_private_notes = data.counsellor_private_notes.strip()
+    if data.status in {"active", "completed", "paused"}:
+        plan.status = data.status
+
+    record_journey_step(
+        db,
+        student_id=plan.student_id,
+        step_key="track",
+        title=f"Support plan updated: {plan.title}",
+        detail=f"Status: {plan.status}",
+        reference_type="support_plan",
+        reference_id=plan.id,
+    )
+    create_notification(
+        db,
+        user_id=plan.student_id,
+        category="support_plan",
+        title="Support plan progress updated",
+        message=f"{user['name']} updated your support plan '{plan.title}'.",
+        link="/support",
+    )
+    db.commit()
+    return {"id": plan.id, "status": plan.status, "title": plan.title}

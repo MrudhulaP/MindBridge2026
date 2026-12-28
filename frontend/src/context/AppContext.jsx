@@ -1,6 +1,14 @@
 import { createContext, useContext, useReducer, useCallback, useEffect } from 'react'
+import { api } from '../lib/api'
 
 const AppContext = createContext(null)
+
+export function homePathForRole(role) {
+  if (role === 'admin' || role === 'super_admin') return '/institution'
+  if (role === 'counsellor') return '/counsellor'
+  if (role === 'coordinator') return '/coordinator'
+  return '/dashboard'
+}
 
 const initialState = {
   assessment: readStoredJson('mindbridge-assessment', {}),
@@ -75,6 +83,9 @@ export function AppProvider({ children }) {
   }, [])
 
   const signOut = useCallback(() => {
+    if (localStorage.getItem('mindbridge-session')) {
+      api.logout().catch(() => {})
+    }
     localStorage.removeItem('mindbridge-session')
     localStorage.removeItem('mindbridge-assessment')
     localStorage.removeItem('mindbridge-express-text')

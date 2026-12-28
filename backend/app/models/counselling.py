@@ -59,8 +59,28 @@ class SupportPlan(Base):
     academic_referrals: Mapped[str] = mapped_column(Text, nullable=False, default="")
     peer_recommendations: Mapped[str] = mapped_column(Text, nullable=False, default="")
     checkin_cadence: Mapped[str] = mapped_column(String(48), nullable=False, default="Weekly")
+    goals_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    outcome_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     counsellor_private_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+
+class CounsellingNote(Base):
+    """Strictly confidential professional notes accessible only to the authoring/assigned counsellor."""
+    __tablename__ = "counselling_notes"
+    __table_args__ = (
+        Index("ix_counselling_notes_student_counsellor", "student_id", "counsellor_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    student_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    counsellor_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    appointment_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("appointments.id", ondelete="SET NULL"), nullable=True)
+    title: Mapped[str] = mapped_column(String(160), nullable=False, default="Session note")
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    tags_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
 

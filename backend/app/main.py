@@ -16,6 +16,7 @@ from app.api.student import router as student_router
 from app.api.counsellor import router as counsellor_router
 from app.api.campus import router as campus_router
 from app.api.admin import router as admin_router
+from app.api.chat import router as chat_router
 from app.api.notifications import router as notifications_router
 
 
@@ -51,6 +52,7 @@ app.include_router(student_router)
 app.include_router(counsellor_router)
 app.include_router(campus_router)
 app.include_router(admin_router)
+app.include_router(chat_router)
 app.include_router(notifications_router)
 
 

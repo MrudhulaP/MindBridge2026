@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ExternalLink, Globe2, Heart, Music2, RefreshCw, Shuffle, Sparkles } from 'lucide-react'
+import { ExternalLink, Globe2, Heart, Music2, RefreshCw, Shuffle, Sparkles, Wind, CheckCircle2 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { api } from '../lib/api'
+
+const GUIDED_ACTIVITIES = [
+  { activity_type: 'breathing', title: '4-4-4-4 Box Breathing Reset', duration_minutes: 3, desc: 'Slow, rhythmic breathing to settle exam or deadline tension.' },
+  { activity_type: 'mindfulness', title: '5-4-3-2-1 Grounding Pause', duration_minutes: 5, desc: 'Anchor attention to your surroundings when thoughts race.' },
+  { activity_type: 'focus', title: '25-Minute Calm Focus Sprint', duration_minutes: 25, desc: 'Single-task study timer without multitasking pressure.' },
+  { activity_type: 'sleep', title: 'Evening Screen-Off Wind-Down', duration_minutes: 10, desc: 'Gentle transition toward restful sleep.' },
+]
 
 const LANGUAGES = [
   'Any', 'English', 'Hindi', 'Kannada', 'Telugu', 'Tamil', 'Malayalam',
@@ -34,30 +41,40 @@ export default function MindbridgeVibes() {
   const [tracks, setTracks] = useState([])
   const [limit, setLimit] = useState(6)
   const [loading, setLoading] = useState(false)
-  const [favorites, setFavorites] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('mindbridge-music-favorites') || '{}')
-    } catch {
-      return {}
-    }
-  })
+  const [favorites, setFavorites] = useState({})
+  const [activityLogs, setActivityLogs] = useState([])
 
   const selectedMoodLabel = useMemo(
     () => MOODS.find(mood => mood.id === selectedMood)?.label || 'Current mood',
     [selectedMood]
   )
 
-  const persistFavorites = (next) => {
-    setFavorites(next)
-    localStorage.setItem('mindbridge-music-favorites', JSON.stringify(next))
-  }
-
-  const toggleFavorite = (track) => {
+  const toggleFavorite = async (track) => {
     const key = `${track.title}-${track.artist}`
     const next = { ...favorites, [key]: !favorites[key] }
     if (!next[key]) delete next[key]
-    persistFavorites(next)
-    showToast(next[key] ? 'Song saved to favourites' : 'Song removed from favourites', 'success')
+    setFavorites(next)
+    try {
+      await api.saveMusicFavorites(Object.keys(next))
+      showToast(next[key] ? 'Song saved to favourites' : 'Song removed from favourites', 'success')
+    } catch (err) {
+      showToast(err.message || 'Could not save favourite.', 'error')
+    }
+  }
+
+  const logMindfulness = async (act) => {
+    try {
+      await api.logVibesActivity({
+        activity_type: act.activity_type,
+        title: act.title,
+        duration_minutes: act.duration_minutes,
+      })
+      showToast(`Logged "${act.title}" (${act.duration_minutes} min)`, 'success')
+      const res = await api.getVibesActivities()
+      setActivityLogs(res.activities || [])
+    } catch (err) {
+      showToast(err.message || 'Could not log activity.', 'error')
+    }
   }
 
   const loadTracks = async ({ surprise = false, nextLimit = limit } = {}) => {
@@ -81,10 +98,19 @@ export default function MindbridgeVibes() {
   useEffect(() => {
     const initialize = async () => {
       try {
-        const preferences = await api.getMusicPreferences()
+        const [preferences, acts] = await Promise.all([
+          api.getMusicPreferences(),
+          api.getVibesActivities().catch(() => ({ activities: [] })),
+        ])
         if (preferences.languages?.length) setLanguages(preferences.languages)
+        if (preferences.favorites?.length) {
+          const favMap = {}
+          for (const k of preferences.favorites) favMap[k] = true
+          setFavorites(favMap)
+        }
+        setActivityLogs(acts.activities || [])
       } catch {
-        // Local language selection remains available if the backend is offline.
+        // Ignore if preferences not saved yet
       }
       await loadTracks({})
     }
@@ -264,6 +290,43 @@ export default function MindbridgeVibes() {
           <RefreshCw size={15} /> Explore More Songs
         </button>
       )}
+
+      {/* Guided Mindfulness & Focus Activities */}
+      <section className="card p-6 mt-8">
+        <div className="flex items-center gap-2 mb-4">
+          <Wind size={18} className="text-teal-600" />
+          <div>
+            <h2 className="font-semibold text-calm-900">Guided Breathing &amp; Focus Breaks</h2>
+            <p className="text-xs text-calm-500">Log a short wellness break to track your recovery habits in My Progress.</p>
+          </div>
+        </div>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {GUIDED_ACTIVITIES.map(act => (
+            <div key={act.title} className="rounded-xl border border-calm-200 bg-calm-50/70 p-4 flex flex-col justify-between">
+              <div>
+                <span className="badge bg-white text-teal-700 border border-teal-100 capitalize mb-2">{act.activity_type} · {act.duration_minutes}m</span>
+                <p className="font-semibold text-sm text-calm-900">{act.title}</p>
+                <p className="text-xs text-calm-500 mt-1">{act.desc}</p>
+              </div>
+              <button onClick={() => logMindfulness(act)} className="btn-secondary text-xs py-1.5 px-3 mt-4 justify-center">
+                <CheckCircle2 size={13} /> Log Session
+              </button>
+            </div>
+          ))}
+        </div>
+        {activityLogs.length > 0 && (
+          <div className="mt-5 pt-4 border-t border-calm-100">
+            <p className="text-xs font-semibold text-calm-500 uppercase tracking-wider mb-2">Recent Vibes Sessions</p>
+            <div className="flex flex-wrap gap-2">
+              {activityLogs.slice(0, 6).map(a => (
+                <span key={a.id} className="badge bg-teal-50 text-teal-800 border border-teal-100">
+                  {a.title} ({a.duration_minutes}m)
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
     </div>
   )
 }

@@ -1,7 +1,9 @@
+import hashlib
 import hmac
 import json
 import re
 import uuid
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -10,7 +12,7 @@ from app.auth import create_token, current_user, hash_password, require_role, ve
 from app.core.config import settings
 from app.database import get_db
 from app.models.campus import Club
-from app.models.system import NotificationPreference, PlatformSetting
+from app.models.system import AdminInvitation, NotificationPreference, PlatformSetting
 from app.models.users import (
     ClubCoordinatorProfile,
     ConsentRecord,
@@ -19,6 +21,7 @@ from app.models.users import (
     User,
 )
 from app.schemas.auth import (
+    AcceptAdminInviteRequest,
     ConsentUpdateRequest,
     CoordinatorRegisterRequest,
     CounsellorRegisterRequest,
@@ -26,6 +29,7 @@ from app.schemas.auth import (
     RoleLoginRequest,
     StudentLoginRequest,
     StudentRegisterRequest,
+    SuperAdminSetupRequest,
 )
 from app.services.audit import log_activity
 from app.services.notifications import create_notification
@@ -54,6 +58,7 @@ def build_auth_payload(user: User, db: Session) -> dict:
         "name": user.name,
         "email": user.email,
         "status": user.status,
+        "is_super_admin": user.role == "super_admin",
     }
     if user.role == "student" and user.student_profile:
         sp = user.student_profile
@@ -215,6 +220,15 @@ def counsellor_register(data: CounsellorRegisterRequest, db: Session = Depends(g
         )
     )
     db.add(NotificationPreference(user_id=user.id))
+    for admin_user in db.scalars(select(User).where(User.role.in_(["admin", "super_admin"]), User.status == "active")).all():
+        create_notification(
+            db,
+            user_id=admin_user.id,
+            category="account",
+            title="New counsellor approval request",
+            message=f"{user.name} ({data.department.strip()}) registered as a counsellor.",
+            link="/institution",
+        )
     log_activity(db, user_id=user.id, actor_role="counsellor", action="counsellor_applied", target_type="user", target_id=user.id)
     db.commit()
 
@@ -286,6 +300,15 @@ def coordinator_register(data: CoordinatorRegisterRequest, db: Session = Depends
         )
     )
     db.add(NotificationPreference(user_id=user.id))
+    for admin_user in db.scalars(select(User).where(User.role.in_(["admin", "super_admin"]), User.status == "active")).all():
+        create_notification(
+            db,
+            user_id=admin_user.id,
+            category="club",
+            title="New club & coordinator approval request",
+            message=f"{user.name} requested approval for {data.club_name.strip()}.",
+            link="/institution",
+        )
     log_activity(db, user_id=user.id, actor_role="coordinator", action="coordinator_applied", target_type="user", target_id=user.id)
     db.commit()
 
@@ -320,26 +343,96 @@ def admin_login(data: RoleLoginRequest, db: Session = Depends(get_db)):
     admin_password = settings.admin_password
     email = normalize_email(data.email)
 
-    # First check env-configured admin
+    # First check env-configured root admin
     if admin_email and admin_password:
         if hmac.compare_digest(email, admin_email) and hmac.compare_digest(data.password, admin_password):
-            log_activity(db, user_id="admin", actor_role="admin", action="admin_login", target_type="system", target_id="admin")
+            log_activity(db, user_id="admin", actor_role="super_admin", action="admin_login", target_type="system", target_id="admin")
             db.commit()
             return {
                 "token": create_token("admin", "admin", "Administrator", email),
-                "user": {"id": "admin", "role": "admin", "name": "Administrator", "email": email, "status": "active"},
+                "user": {"id": "admin", "role": "admin", "name": "Administrator", "email": email, "status": "active", "is_super_admin": True},
             }
 
-    # Also support DB-stored admin users
-    db_admin = db.scalar(select(User).where(User.email == email, User.role == "admin"))
+    # Also support DB-stored admin / super_admin users
+    db_admin = db.scalar(select(User).where(User.email == email, User.role.in_(["admin", "super_admin"])))
     if db_admin and db_admin.status == "active" and verify_password(data.password, db_admin.password_hash):
-        log_activity(db, user_id=db_admin.id, actor_role="admin", action="admin_login", target_type="user", target_id=db_admin.id)
+        log_activity(db, user_id=db_admin.id, actor_role=db_admin.role, action="admin_login", target_type="user", target_id=db_admin.id)
         db.commit()
         return build_auth_payload(db_admin, db)
 
-    if not admin_email or not admin_password:
-        raise HTTPException(status_code=503, detail="Admin login has not been configured.")
+    if (not admin_email or not admin_password) and db.scalar(select(User).where(User.role.in_(["admin", "super_admin"]))) is None:
+        raise HTTPException(status_code=503, detail="No administrator exists yet. Complete one-time Super Admin setup first.")
     raise HTTPException(status_code=401, detail="Email or password is incorrect.")
+
+
+@router.get("/admin/setup-status")
+def admin_setup_status(db: Session = Depends(get_db)):
+    has_env_admin = bool(settings.admin_email and settings.admin_password)
+    has_db_admin = db.scalar(select(User.id).where(User.role.in_(["admin", "super_admin"]))) is not None
+    return {
+        "has_admin": has_env_admin or has_db_admin,
+        "initial_setup_available": not (has_env_admin or has_db_admin),
+    }
+
+
+@router.post("/admin/setup", status_code=201)
+def initial_super_admin_setup(data: SuperAdminSetupRequest, db: Session = Depends(get_db)):
+    has_env_admin = bool(settings.admin_email and settings.admin_password)
+    has_db_admin = db.scalar(select(User.id).where(User.role.in_(["admin", "super_admin"]))) is not None
+    if has_env_admin or has_db_admin:
+        raise HTTPException(status_code=403, detail="Initial setup is locked because an administrator already exists. Use an invitation from a Super Admin.")
+
+    email = normalize_email(data.email)
+    if db.scalar(select(User).where(User.email == email)):
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    user = User(
+        name=data.name.strip(),
+        email=email,
+        password_hash=hash_password(data.password),
+        role="super_admin",
+        status="active",
+    )
+    db.add(user)
+    db.flush()
+    db.add(NotificationPreference(user_id=user.id))
+    log_activity(db, user_id=user.id, actor_role="super_admin", action="super_admin_initialized", target_type="user", target_id=user.id)
+    db.commit()
+    db.refresh(user)
+    return build_auth_payload(user, db)
+
+
+@router.post("/admin/accept-invite", status_code=201)
+def accept_admin_invite(data: AcceptAdminInviteRequest, db: Session = Depends(get_db)):
+    token_hash = hashlib.sha256(data.token.strip().encode()).hexdigest()
+    invite = db.scalar(select(AdminInvitation).where(AdminInvitation.token_hash == token_hash))
+    if invite is None or invite.accepted_at is not None:
+        raise HTTPException(status_code=404, detail="Invalid or already-used administrator invitation.")
+
+    expires = invite.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires < datetime.now(timezone.utc):
+        raise HTTPException(status_code=410, detail="This administrator invitation has expired.")
+
+    if db.scalar(select(User).where(User.email == invite.email)):
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    user = User(
+        name=data.name.strip(),
+        email=invite.email,
+        password_hash=hash_password(data.password),
+        role=invite.role if invite.role in {"admin", "super_admin"} else "admin",
+        status="active",
+    )
+    db.add(user)
+    db.flush()
+    db.add(NotificationPreference(user_id=user.id))
+    invite.accepted_at = datetime.now(timezone.utc)
+    log_activity(db, user_id=user.id, actor_role=user.role, action="admin_invite_accepted", target_type="user", target_id=user.id)
+    db.commit()
+    db.refresh(user)
+    return build_auth_payload(user, db)
 
 
 @router.post("/logout")
@@ -352,7 +445,7 @@ def logout(user: dict = Depends(current_user), db: Session = Depends(get_db)):
 @router.get("/me")
 def get_me(user: dict = Depends(current_user), db: Session = Depends(get_db)):
     if user["sub"] == "admin":
-        return {"user": {"id": "admin", "role": "admin", "name": user["name"], "email": user["email"], "status": "active"}}
+        return {"user": {"id": "admin", "role": "admin", "name": user["name"], "email": user["email"], "status": "active", "is_super_admin": True}}
     db_user = db.get(User, user["sub"])
     if db_user is None:
         raise HTTPException(status_code=404, detail="User not found.")
