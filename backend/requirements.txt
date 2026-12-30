@@ -12,3 +12,5 @@ seaborn
 python-multipart
 pytest
 httpx
+google-genai
+openai

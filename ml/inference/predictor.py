@@ -25,7 +25,10 @@ def get_model_evaluation_summary() -> dict[str, Any] | None:
     if not METRICS_PATH.exists():
         return None
     with open(METRICS_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)
+        data = json.load(f)
+    if "dataset_path" in data:
+        data["dataset_path"] = "ml/dataset/Student Depression Dataset.csv"
+    return data
 
 
 def predict_dataset_profile(payload: dict[str, Any]) -> dict[str, Any]:

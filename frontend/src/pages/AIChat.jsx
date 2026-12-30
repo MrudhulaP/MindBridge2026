@@ -54,13 +54,18 @@ export default function AIChat() {
       const targetId = selectId || (list[0]?.id ?? null)
       if (targetId) {
         const detail = await api.getChatConversation(targetId)
+        const convMsgs = detail.conversation.messages || []
         setActiveConv(detail.conversation)
-        setMessages(detail.conversation.messages || [])
+        setMessages(convMsgs)
+        const flagged = [...convMsgs].reverse().find(m => m.crisis_flagged && m.safety_resources)
+        setCrisisCard(flagged ? flagged.safety_resources : null)
       } else {
         setActiveConv(null)
         setMessages([])
+        setCrisisCard(null)
       }
     } catch (err) {
+      setServiceNotice(err.message || 'Unable to load AI Chat.')
       showToast(err.message || 'Unable to load AI Chat.', 'error')
     } finally {
       setLoadingConv(false)
@@ -94,7 +99,7 @@ export default function AIChat() {
       const detail = await api.getChatConversation(id)
       setActiveConv(detail.conversation)
       setMessages(detail.conversation.messages || [])
-      const flagged = (detail.conversation.messages || []).find(m => m.crisis_flagged && m.safety_resources)
+      const flagged = [...(detail.conversation.messages || [])].reverse().find(m => m.crisis_flagged && m.safety_resources)
       if (flagged) setCrisisCard(flagged.safety_resources)
     } catch (err) {
       showToast(err.message || 'Could not open conversation.', 'error')
@@ -171,12 +176,22 @@ export default function AIChat() {
       if (res.safety_resources) setCrisisCard(res.safety_resources)
 
       setConversations(prev => {
-        const updated = prev.map(c =>
-          c.id === conv.id
-            ? { ...c, title: res.conversation_title || c.title, updated_at: new Date().toISOString() }
-            : c
-        )
-        return updated
+        const target = prev.find(c => c.id === conv.id)
+        const rest = prev.filter(c => c.id !== conv.id)
+        const updatedConv = target
+          ? {
+              ...target,
+              title: res.conversation_title || target.title,
+              updated_at: new Date().toISOString(),
+              message_count: (target.message_count || 0) + 2,
+            }
+          : {
+              ...conv,
+              title: res.conversation_title || conv.title,
+              updated_at: new Date().toISOString(),
+              message_count: 2,
+            }
+        return [updatedConv, ...rest]
       })
       setActiveConv(prev => prev ? { ...prev, title: res.conversation_title || prev.title } : prev)
     } catch (err) {
@@ -258,7 +273,7 @@ export default function AIChat() {
   )
 
   return (
-    <div className="h-[calc(100vh-57px)] flex bg-calm-50 overflow-hidden">
+    <div className="h-full flex bg-calm-50 overflow-hidden">
       {/* Desktop Conversation Sidebar */}
       <aside className="hidden md:flex flex-col w-68 border-r border-calm-200 bg-white shrink-0" style={{ width: '17rem' }}>
         <HistorySidebar />
@@ -329,7 +344,13 @@ export default function AIChat() {
 
         {/* Messages Area */}
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 space-y-5">
-          {messages.length === 0 ? (
+          {loadingConv && messages.length === 0 ? (
+            <div className="max-w-3xl mx-auto space-y-4 py-8">
+              <div className="h-12 w-2/3 bg-calm-200/70 rounded-2xl animate-pulse" />
+              <div className="h-20 w-3/4 bg-calm-200/70 rounded-2xl animate-pulse ml-auto" />
+              <div className="h-16 w-2/3 bg-calm-200/70 rounded-2xl animate-pulse" />
+            </div>
+          ) : messages.length === 0 ? (
             <div className="max-w-2xl mx-auto py-8 text-center space-y-6 fade-in">
               <div className="w-14 h-14 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center mx-auto">
                 <Sparkles size={26} />
@@ -345,8 +366,9 @@ export default function AIChat() {
                   <button
                     key={prompt}
                     type="button"
+                    disabled={sending}
                     onClick={() => sendMessage(prompt)}
-                    className="rounded-xl border border-calm-200 bg-white hover:border-brand-300 hover:bg-brand-50/60 px-4 py-2.5 text-xs sm:text-sm text-calm-700 font-medium transition-all shadow-sm"
+                    className="rounded-xl border border-calm-200 bg-white hover:border-brand-300 hover:bg-brand-50/60 px-4 py-2.5 text-xs sm:text-sm text-calm-700 font-medium transition-all shadow-sm disabled:opacity-50"
                   >
                     &ldquo;{prompt}&rdquo;
                   </button>
@@ -399,7 +421,11 @@ export default function AIChat() {
                   </div>
                 </div>
               )}
+            </div>
+          )}
 
+          {(crisisCard || serviceNotice) && (
+            <div className="max-w-3xl mx-auto space-y-4">
               {crisisCard && (
                 <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 space-y-3">
                   <div className="flex items-center gap-2 text-red-900 font-semibold text-sm">
@@ -429,15 +455,15 @@ export default function AIChat() {
                   <p className="font-semibold">AI Service Unavailable</p>
                   <p>{serviceNotice}</p>
                   <div className="flex flex-wrap gap-2">
-                    <button onClick={() => navigate('/support')} className="btn-secondary text-xs py-1 px-2.5">Browse Support Resources</button>
-                    <button onClick={() => navigate('/appointments')} className="btn-secondary text-xs py-1 px-2.5">Request Counselling</button>
+                    <button type="button" onClick={() => navigate('/support')} className="btn-secondary text-xs py-1 px-2.5">Browse Support Resources</button>
+                    <button type="button" onClick={() => navigate('/appointments')} className="btn-secondary text-xs py-1 px-2.5">Request Counselling</button>
                   </div>
                 </div>
               )}
-
-              <div ref={bottomRef} />
             </div>
           )}
+
+          <div ref={bottomRef} />
         </div>
 
         {/* Bottom Input Bar */}

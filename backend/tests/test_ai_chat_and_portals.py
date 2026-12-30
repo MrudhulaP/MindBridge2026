@@ -10,11 +10,29 @@ def _login(client, path, payload):
 def test_ai_chat_lifecycle_safety_and_privacy(client, monkeypatch):
     stu_hdr = _login(client, "/api/auth/student/login", {"identifier": "student@mindbridge.edu", "password": "Student@123"})
     c_hdr = _login(client, "/api/auth/counsellor/login", {"email": "dr.meera@mindbridge.edu", "password": "Counsellor@123"})
+    co_hdr = _login(client, "/api/auth/coordinator/login", {"email": "coordinator@mindbridge.edu", "password": "Coordinator@123"})
+    adm_hdr = _login(client, "/api/auth/admin/login", {"email": "admin@mindbridge.edu", "password": "AdminTestPass!123"})
+
+    # Register a second student to verify cross-student isolation
+    stu2_reg = client.post(
+        "/api/auth/student/signup",
+        json={
+            "name": "Second Student",
+            "email": "student2@mindbridge.edu",
+            "password": "Password123!",
+            "usn": "1MB24CS777",
+            "department": "ISE",
+        },
+    )
+    assert stu2_reg.status_code == 201
+    stu2_hdr = {"Authorization": f"Bearer {stu2_reg.json()['token']}"}
 
     # 1. Unconfigured AI provider reports configured=False and 503 on message without fake response
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("AI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    monkeypatch.delenv("AI_MODEL", raising=False)
 
     status = client.get("/api/chat/status", headers=stu_hdr)
     assert status.status_code == 200
@@ -23,6 +41,14 @@ def test_ai_chat_lifecycle_safety_and_privacy(client, monkeypatch):
     conv = client.post("/api/chat/conversations", json={"title": "New conversation"}, headers=stu_hdr)
     assert conv.status_code == 201
     conv_id = conv.json()["conversation"]["id"]
+
+    # Empty/whitespace message rejected with 422
+    empty_msg = client.post(
+        f"/api/chat/conversations/{conv_id}/messages",
+        json={"content": "   "},
+        headers=stu_hdr,
+    )
+    assert empty_msg.status_code == 422
 
     # Crisis message while AI is unconfigured -> 503 + safety resources preserved
     crisis_unconf = client.post(
@@ -35,43 +61,35 @@ def test_ai_chat_lifecycle_safety_and_privacy(client, monkeypatch):
     assert crisis_unconf.json()["crisis_detected"] is True
     assert any(c["number"] == "14416" for c in crisis_unconf.json()["safety_resources"]["contacts"])
 
-    # 2. Configured provider (Gemini) with mocked HTTP transport -> real integration path
+    # 2. Configured provider (Gemini official SDK) + configurable model -> real integration path
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
 
-    class FakeResp:
-        status_code = 200
+    seen_calls = []
 
-        def json(self):
-            return {
-                "candidates": [
-                    {
-                        "content": {
-                            "parts": [
-                                {"text": "I hear how stressful exams feel. Let's break today into two short 25-minute study blocks."}
-                            ]
-                        }
-                    }
-                ]
-            }
+    class FakeGeminiResponse:
+        def __init__(self, text):
+            self.text = text
 
-    class FakeHttpxClient:
-        def __init__(self, *args, **kwargs):
-            pass
+    class FakeModels:
+        def generate_content(self, *, model, contents, config):
+            seen_calls.append({"model": model, "contents": contents, "config": config})
+            serialized = str(contents)
+            assert "student@mindbridge.edu" not in serialized
+            assert "Not a psychologist" not in serialized
+            assert config.system_instruction
+            return FakeGeminiResponse(
+                "I hear how stressful exams feel. Let's break today into two short 25-minute study blocks."
+            )
 
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return False
-
-        def post(self, url, **kwargs):
-            # Ensure PII like student email is NOT sent to external AI
-            payload_str = str(kwargs.get("json", ""))
-            assert "student@mindbridge.edu" not in payload_str
-            return FakeResp()
+    class FakeGenaiClient:
+        def __init__(self, api_key=None, http_options=None):
+            assert api_key == "test-gemini-key"
+            assert http_options is not None and http_options.timeout >= 5000
+            self.models = FakeModels()
 
     import app.services.ai_chat as ai_chat_mod
-    monkeypatch.setattr(ai_chat_mod.httpx, "Client", FakeHttpxClient)
+    monkeypatch.setattr(ai_chat_mod.genai, "Client", FakeGenaiClient)
 
     msg_res = client.post(
         f"/api/chat/conversations/{conv_id}/messages",
@@ -80,13 +98,80 @@ def test_ai_chat_lifecycle_safety_and_privacy(client, monkeypatch):
     )
     assert msg_res.status_code == 200, msg_res.text
     assert "25-minute" in msg_res.json()["assistant_message"]["content"]
+    assert msg_res.json()["assistant_message"]["provider_used"] == "gemini:gemini-2.5-flash"
 
-    # 3. Privacy: non-students cannot access chat endpoints
+    # Follow-up message verifies multi-turn conversation history is forwarded to provider
+    msg_res2 = client.post(
+        f"/api/chat/conversations/{conv_id}/messages",
+        json={"content": "Can you suggest a 10-minute break activity after that?"},
+        headers=stu_hdr,
+    )
+    assert msg_res2.status_code == 200, msg_res2.text
+    assert len(seen_calls[-1]["contents"]) >= 3
+    assert seen_calls[-1]["model"] == "gemini-2.5-flash"
+
+    # 3. Gemini failure + OpenAI fallback when OPENAI_API_KEY is present
+    monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key")
+
+    class FailingModels:
+        def generate_content(self, **kwargs):
+            raise TimeoutError("simulated timeout")
+
+    class FailingGenaiClient:
+        def __init__(self, **kwargs):
+            self.models = FailingModels()
+
+    class FakeOpenAIChoice:
+        def __init__(self, content):
+            self.message = type("Msg", (), {"content": content})()
+
+    class FakeOpenAICompletions:
+        def create(self, *, model, messages, temperature, max_tokens):
+            assert model == "gpt-4o-mini"
+            assert messages[0]["role"] == "system"
+            return type("Completion", (), {"choices": [FakeOpenAIChoice("Try a gentle 4-4-4-4 breathing pause.")]})()
+
+    class FakeOpenAIClient:
+        def __init__(self, **kwargs):
+            self.chat = type("Chat", (), {"completions": FakeOpenAICompletions()})()
+
+    monkeypatch.setattr(ai_chat_mod.genai, "Client", FailingGenaiClient)
+    monkeypatch.setattr(ai_chat_mod.openai, "OpenAI", FakeOpenAIClient)
+
+    fallback_res = client.post(
+        f"/api/chat/conversations/{conv_id}/messages",
+        json={"content": "What else can help me calm down?"},
+        headers=stu_hdr,
+    )
+    assert fallback_res.status_code == 200, fallback_res.text
+    assert "breathing" in fallback_res.json()["assistant_message"]["content"]
+    assert fallback_res.json()["assistant_message"]["provider_used"] == "openai:gpt-4o-mini"
+
+    # 4. Timeout/error without fallback returns clean 504/503 without static fake reply
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    timeout_res = client.post(
+        f"/api/chat/conversations/{conv_id}/messages",
+        json={"content": "Hello?"},
+        headers=stu_hdr,
+    )
+    assert timeout_res.status_code == 504
+    assert timeout_res.json()["service_unavailable"] is True
+
+    # 5. Strict privacy: other students & all non-student roles blocked
+    assert client.get(f"/api/chat/conversations/{conv_id}", headers=stu2_hdr).status_code == 404
+    assert client.post(f"/api/chat/conversations/{conv_id}/messages", json={"content": "hi"}, headers=stu2_hdr).status_code == 404
+    assert client.delete(f"/api/chat/conversations/{conv_id}", headers=stu2_hdr).status_code == 404
     assert client.get("/api/chat/conversations", headers=c_hdr).status_code == 403
+    assert client.get("/api/chat/conversations", headers=co_hdr).status_code == 403
+    assert client.get("/api/chat/conversations", headers=adm_hdr).status_code == 403
 
-    # Clear and delete conversation
+    # Conversation persists in list and can be cleared & deleted by owner
+    listed = client.get("/api/chat/conversations", headers=stu_hdr).json()["conversations"]
+    assert any(c["id"] == conv_id and c["message_count"] >= 4 for c in listed)
+
     assert client.delete(f"/api/chat/conversations/{conv_id}/messages", headers=stu_hdr).status_code == 200
     assert client.delete(f"/api/chat/conversations/{conv_id}", headers=stu_hdr).status_code == 200
+    assert client.get(f"/api/chat/conversations/{conv_id}", headers=stu_hdr).status_code == 404
 
 
 def test_counsellor_notes_plans_slots_and_checkin_crud(client):
@@ -224,3 +309,40 @@ def test_initial_super_admin_setup_when_no_admin_exists(tmp_path, monkeypatch):
             json={"name": "Rogue", "email": "rogue@mindbridge.edu", "password": "VerySecureRootPass!123"},
         )
         assert blocked.status_code == 403
+
+
+def test_support_resources_notifications_and_privacy_isolation(client):
+    stu_hdr = _login(client, "/api/auth/student/login", {"identifier": "student@mindbridge.edu", "password": "Student@123"})
+    co_hdr = _login(client, "/api/auth/coordinator/login", {"email": "coordinator@mindbridge.edu", "password": "Coordinator@123"})
+    adm_hdr = _login(client, "/api/auth/admin/login", {"email": "admin@mindbridge.edu", "password": "AdminTestPass!123"})
+
+    # Student support resources toggle save & complete
+    res_list = client.get("/api/student/support", headers=stu_hdr).json()["resources"]
+    assert len(res_list) >= 1
+    rid = res_list[0]["id"]
+    saved = client.post(f"/api/student/support/{rid}/toggle?action=save", headers=stu_hdr)
+    assert saved.status_code == 200
+    assert saved.json()["saved"] is True
+    done = client.post(f"/api/student/support/{rid}/toggle?action=complete", headers=stu_hdr)
+    assert done.status_code == 200
+    assert done.json()["completed"] is True
+
+    # Coordinator & Admin cannot read individual student reflections, support plans, or AI chats
+    assert client.get("/api/student/reflections", headers=co_hdr).status_code == 403
+    assert client.get("/api/student/reflections", headers=adm_hdr).status_code == 403
+    assert client.get("/api/student/support-plans", headers=co_hdr).status_code == 403
+    assert client.get("/api/student/support-plans", headers=adm_hdr).status_code == 403
+
+    # Notifications read-all flow
+    n_list = client.get("/api/notifications", headers=adm_hdr)
+    assert n_list.status_code == 200
+    assert client.post("/api/notifications/read-all", headers=adm_hdr).status_code == 200
+
+    # Admin suspending student revokes access
+    students = client.get("/api/admin/students", headers=adm_hdr).json()["students"]
+    stu_id = next(s["id"] for s in students if s["email"] == "student@mindbridge.edu")
+    assert client.patch(f"/api/admin/users/{stu_id}/status", json={"status": "suspended"}, headers=adm_hdr).status_code == 200
+    assert client.get("/api/student/dashboard", headers=stu_hdr).status_code == 403
+    assert client.post("/api/auth/student/login", json={"identifier": "student@mindbridge.edu", "password": "Student@123"}).status_code == 403
+    # Restore active
+    assert client.patch(f"/api/admin/users/{stu_id}/status", json={"status": "active"}, headers=adm_hdr).status_code == 200

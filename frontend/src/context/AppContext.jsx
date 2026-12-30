@@ -93,6 +93,30 @@ export function AppProvider({ children }) {
     dispatch({ type: 'CLEAR_SESSION' })
   }, [])
 
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      localStorage.removeItem('mindbridge-session')
+      dispatch({ type: 'CLEAR_SESSION' })
+    }
+    window.addEventListener('mindbridge:unauthorized', handleUnauthorized)
+    return () => window.removeEventListener('mindbridge:unauthorized', handleUnauthorized)
+  }, [])
+
+  useEffect(() => {
+    if (!state.session?.token) return
+    let active = true
+    api.getMe()
+      .then(res => {
+        if (active && res?.user) {
+          const nextSession = { ...state.session, user: res.user }
+          localStorage.setItem('mindbridge-session', JSON.stringify(nextSession))
+          dispatch({ type: 'SET_SESSION', payload: nextSession })
+        }
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [state.session?.token])
+
   return (
     <AppContext.Provider value={{ state, dispatch, showToast, setSession, signOut }}>
       {children}

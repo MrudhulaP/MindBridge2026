@@ -107,7 +107,15 @@ export default function AuthPage({ admin = false }) {
           : await api.studentLogin({ identifier, password })
         setSession(session)
         const destination = location.state?.from?.pathname
-        navigate(destination && destination.startsWith('/') && !destination.startsWith('/admin') ? destination : '/dashboard', { replace: true })
+        const validStudentDest =
+          destination &&
+          destination.startsWith('/') &&
+          !destination.startsWith('/admin') &&
+          !destination.startsWith('/institution') &&
+          !destination.startsWith('/counsellor') &&
+          !destination.startsWith('/coordinator') &&
+          destination !== '/login'
+        navigate(validStudentDest ? destination : '/dashboard', { replace: true })
         return
       }
 
@@ -130,7 +138,8 @@ export default function AuthPage({ admin = false }) {
         }
         const session = await api.counsellorLogin({ email, password })
         setSession(session)
-        navigate('/counsellor', { replace: true })
+        const destination = location.state?.from?.pathname
+        navigate(destination && destination.startsWith('/counsellor') ? destination : '/counsellor', { replace: true })
         return
       }
 
@@ -151,7 +160,8 @@ export default function AuthPage({ admin = false }) {
         }
         const session = await api.coordinatorLogin({ email, password })
         setSession(session)
-        navigate('/coordinator', { replace: true })
+        const destination = location.state?.from?.pathname
+        navigate(destination && destination.startsWith('/coordinator') ? destination : '/coordinator', { replace: true })
       }
     } catch (requestError) {
       setError(requestError.message || 'Unable to sign in. Please try again.')

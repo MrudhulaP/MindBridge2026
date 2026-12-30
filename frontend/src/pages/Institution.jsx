@@ -82,15 +82,6 @@ export default function Institution() {
     is_active: true,
   })
 
-  const loadInsights = useCallback(async () => {
-    try {
-      const res = await api.getAdminDashboard(timeFilter, concernFilter)
-      setDashData(res)
-    } catch (err) {
-      setError(err.message || 'Unable to load institutional insights.')
-    }
-  }, [timeFilter, concernFilter])
-
   const loadAll = useCallback(async () => {
     setLoading(true)
     setError('')
@@ -140,10 +131,6 @@ export default function Institution() {
   useEffect(() => {
     loadAll()
   }, [loadAll])
-
-  useEffect(() => {
-    loadInsights()
-  }, [loadInsights])
 
   const insights = dashData?.insights
 
@@ -354,13 +341,13 @@ export default function Institution() {
         </div>
         <div className="flex flex-wrap gap-2 shrink-0">
           <button
-            onClick={() => api.downloadAdminCsvReport(timeFilter, concernFilter)}
+            onClick={() => api.downloadAdminCsvReport(timeFilter, concernFilter).catch(err => showToast(err.message || 'CSV export failed.', 'error'))}
             className="btn-secondary text-xs py-2 px-3"
           >
             <Download size={14} /> Export CSV
           </button>
           <button
-            onClick={() => api.downloadAdminPdfReport(timeFilter, concernFilter)}
+            onClick={() => api.downloadAdminPdfReport(timeFilter, concernFilter).catch(err => showToast(err.message || 'PDF export failed.', 'error'))}
             className="btn-secondary text-xs py-2 px-3"
           >
             <FileText size={14} /> Export PDF

@@ -616,7 +616,7 @@ export default function CoordinatorPortal() {
                 <option value="">All club events</option>
                 {events.map(ev => <option key={ev.id} value={ev.id}>{ev.title}</option>)}
               </select>
-              <button onClick={() => api.exportRegistrationsCsv(regEventFilter)} className="btn-secondary text-xs py-2 px-3">
+              <button onClick={() => api.exportRegistrationsCsv(regEventFilter).catch(err => showToast(err.message || 'CSV export failed.', 'error'))} className="btn-secondary text-xs py-2 px-3">
                 <Download size={14} /> Export CSV
               </button>
             </div>

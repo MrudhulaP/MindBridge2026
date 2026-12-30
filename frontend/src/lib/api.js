@@ -33,6 +33,9 @@ async function request(path, options = {}) {
   })
   if (!res.ok) {
     const errPayload = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }))
+    if (res.status === 401 && token && !path.startsWith('/auth/logout')) {
+      window.dispatchEvent(new CustomEvent('mindbridge:unauthorized'))
+    }
     const error = new Error(errPayload.detail || `HTTP ${res.status}`)
     error.status = res.status
     error.payload = errPayload

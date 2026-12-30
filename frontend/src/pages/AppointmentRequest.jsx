@@ -244,7 +244,7 @@ export default function AppointmentRequest() {
           {error && <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5">{error}</p>}
           {sent && <p role="status" className="flex items-center gap-2 text-sm text-green-800 bg-green-50 border border-green-200 rounded-xl px-3 py-2.5"><CheckCircle2 size={16} /> Request sent to {selectedCounsellor?.name || 'the counsellor'}.</p>}
 
-          <button className="btn-primary justify-center w-full sm:w-auto" disabled={loading || isDateBlocked}>
+          <button className="btn-primary justify-center w-full sm:w-auto" disabled={loading || isDateBlocked || !preferredDate || !preferredTime}>
             <Send size={15} /> {loading ? 'Sending…' : 'Send appointment request'}
           </button>
           <p className="text-xs text-calm-400">Not an emergency service. For urgent help, call 112, 14416 (Tele-MANAS), or 988.</p>
@@ -318,7 +318,9 @@ export default function AppointmentRequest() {
               <input type="date" min={today} required className="input-field py-1.5 text-xs" value={newDate} onChange={e => setNewDate(e.target.value)} />
               <select required className="input-field py-1.5 text-xs" value={newTime} onChange={e => setNewTime(e.target.value)}>
                 <option value="">Choose time</option>
-                {FALLBACK_SLOTS.map(s => <option key={s} value={s}>{s}</option>)}
+                {Array.from(new Set([...(newTime ? [newTime] : []), ...FALLBACK_SLOTS])).map(s => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
               </select>
               <div className="flex gap-2">
                 <button type="submit" className="btn-primary text-xs py-1.5 px-3">Confirm Reschedule</button>

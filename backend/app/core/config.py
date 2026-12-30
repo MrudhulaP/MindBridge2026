@@ -74,6 +74,14 @@ class Settings:
         return os.environ.get("AI_MODEL", "").strip()
 
     @property
+    def gemini_model(self) -> str:
+        return os.environ.get("GEMINI_MODEL", "").strip()
+
+    @property
+    def openai_model(self) -> str:
+        return os.environ.get("OPENAI_MODEL", "").strip()
+
+    @property
     def gemini_api_key(self) -> str:
         return os.environ.get("GEMINI_API_KEY", "").strip()
 
@@ -88,6 +96,13 @@ class Settings:
     @property
     def ai_base_url(self) -> str:
         return os.environ.get("AI_BASE_URL", "").strip()
+
+    @property
+    def ai_timeout_seconds(self) -> float:
+        try:
+            return max(5.0, float(os.environ.get("AI_TIMEOUT_SECONDS", "25")))
+        except ValueError:
+            return 25.0
 
 
 settings = Settings()
