@@ -1,222 +1,299 @@
-# MindBridge
+MindBridge
+AI-Assisted Student Well-Being, Support Navigation & Campus Ecosystem
+Bridging the gap between recognizing a student's concern and finding the right support.
 
-**AI-Assisted Student Well-Being, Support Navigation, and Campus Ecosystem for Higher Education**
+Live Application: https://mind-bridge2026.vercel.app
+Project Overview
+MindBridge is an AI-assisted student well-being and support-navigation platform designed for students in higher-education institutions. It provides a structured digital space where students can reflect on their well-being, explore relevant support options, and connect with campus resources.
 
-> **Disclaimer:** MindBridge is a non-diagnostic academic support-navigation platform. It does **not** diagnose mental-health conditions or replace qualified counsellors or emergency services. If you or someone you know is in immediate danger, contact **112** (India Emergency), **Tele-MANAS** at **14416** / **1-800-891-4416**, or **988** (International Crisis Lifeline).
+The platform brings together students, counsellors, club coordinators, and institutional administrators in one connected ecosystem with role-based access control. It combines guided check-ins, private reflections, Natural Language Processing (NLP), machine-learning experimentation, AI-assisted conversations, counselling workflows, and campus engagement features.
 
----
+MindBridge aims to make it easier for students to move from recognizing a concern to finding an appropriate source of support.
+Important Disclaimer: MindBridge is a non-diagnostic academic support-navigation platform. It does not diagnose mental-health conditions, provide clinical treatment, or replace qualified counsellors, healthcare professionals, or emergency services. Its indicators and recommendations are intended for awareness and support navigation only. If someone is in immediate danger in India, contact 112 or Tele-MANAS at 14416 / 1-800-891-4416.
 
-## Overview
+Project Objectives
+- Provide students with an accessible space for well-being check-ins and personal reflections.
+- Help students explore suitable support pathways based on the concerns they choose to share.
+- Connect students with counselling, peer support, academic guidance, and campus activities.
+- Support counsellors with consent-based case and appointment workflows.
+- Enable campus clubs to coordinate events and student engagement.
+- Provide institutions with aggregated insights while applying privacy safeguards.
+Key Features
+1. Student Portal
+A dedicated space for student well-being, support discovery, and campus participation.
+- Well-Being Check-ins: Guided daily and weekly check-ins to record how a student is feeling.
+- Private Reflections: Text-based reflections and browser-supported voice input.
+- Concern Categorization: Lightweight NLP using TF-IDF similarity, keyword matching, and rule-based fallbacks to categorize broad concern areas.
+- Support Recommendations: Explainable suggestions that guide students towards relevant support options.
+- MindBridge AI Chat: Conversational support powered by Google Gemini, with optional OpenAI fallback, persistent per-student conversation history, and server-side safety responses.
+- Campus Connect: Club discovery, event recommendations, memberships, and event participation.
+- Peer Circles: Counsellor-moderated peer-support spaces.
+- MindBridge Vibes: Mood-matched multilingual music recommendations and mindfulness/focus activity logging.
+- Counselling Appointments: Appointment booking, rescheduling, and availability-aware slot selection.
+- Progress & Support Journey: Mood calendar, personal goals, follow-up reminders, and a timeline of support-related activities.
+- Profile Management: Student account and profile information.
+2. Counsellor Portal
+A dedicated workspace for managing consent-based student support workflows.
+- Case Management: Manage cases for students who have provided the required consent.
+- Appointment Management: View appointment requests and manage availability.
+- Confidential Notes: Maintain private counsellor notes with restricted access.
+- Support Plans: Create and share appropriate support plans.
+- Follow-ups: Schedule follow-up activities and reminders.
+- Peer Circle Moderation: Moderate student peer-support circles.
+Confidential counsellor notes are restricted to authorized counsellor access and are not exposed in student or administrator views.
+3. Club Coordinator Portal
+A campus engagement workspace for club and event coordination.
+- Club Management: Create and manage club profiles and submit them for administrative approval.
+- Event Management: Create, update, and manage events, including image uploads.
+- Membership Management: Review and process membership requests.
+- Attendance Tracking: Track event attendance and export attendance records as CSV.
+- Announcements: Publish targeted club and event announcements.
+Club coordination workflows are kept separate from confidential student well-being and counselling records.
+4. Admin & Super Admin Portal
+Institution-level administration and platform oversight.
+- Institutional Analytics: View aggregated institutional analytics.
+- Privacy Suppression: Apply small-group suppression through a configurable minimum analytics group size.
+- Approval Management: Review counsellor, coordinator, and club approval requests.
+- Event Moderation: Review and moderate campus events.
+- Resource Management: Manage support resources and platform settings.
+- Audit Logs: Review platform activity logs.
+- Institutional Reports: Generate CSV and PDF reports.
+- Super Admin Onboarding: Support invitation and onboarding workflows.
+AI, NLP & Machine Learning
+MindBridge uses different AI, NLP, and machine-learning components for different purposes. Their outputs are kept separate and are not presented as a clinical diagnosis.
+AI-Assisted Chat
+The chat service integrates Google Gemini through the official google-genai SDK. An optional OpenAI integration can be configured as a fallback. AI provider credentials and requests are handled by the backend rather than exposed in frontend code.
+NLP-Based Concern Categorization
+The backend NLP component uses:
+- TF-IDF similarity to compare text with concern categories.
+- Keyword matching to identify relevant terms.
+- Rule-based fallback logic when needed.
+- Crisis-language keyword checks for safety-oriented response handling.
+This component categorizes broad themes in student-submitted text to help guide support navigation.
+Dataset-Based Machine Learning
+The research pipeline uses the Student Depression Dataset to compare:
+- Logistic Regression as a baseline model.
+- Random Forest Classifier as a second model.
+The documented experiment uses a stratified 80/20 train-test split on a dataset containing 27,901 rows.
 
-MindBridge connects four role-isolated portals with strict privacy boundaries and role-based access control (RBAC):
-
-1. **Student Portal (`/dashboard`, `/chat`, `/checkin`, `/express`, `/analysis`, `/support`, `/vibes`, `/campus-connect`, `/appointments`, `/progress`, `/profile`)**
-   - Guided daily/weekly well-being check-ins, private reflections (text & browser voice input), TF-IDF + keyword concern categorization, and explainable support recommendations.
-   - **MindBridge AI Chat (`/chat`)**: Conversational student companion powered by Google Gemini (official `google-genai` SDK) with optional OpenAI fallback, persistent per-student conversation history, and server-side crisis safety cards.
-   - **Campus Connect & Peer Circles**: Club discovery, smart interest-based event recommendations (strictly isolated from mental-health data), RSVPs, and counsellor-moderated peer circles.
-   - **MindBridge Vibes**: Mood-matched multilingual music recommendations and guided mindfulness/focus logging.
-   - **Counselling Appointments & Progress**: Slot-aware booking, rescheduling, mood calendar, goals, follow-up reminders, and Support Journey timeline.
-2. **Counsellor Portal (`/counsellor/*`)**
-   - Case management for consented students, appointment queue & availability calendar, confidential clinical notes (never visible to students or admins), shared support plans, follow-up scheduling, and peer-circle moderation.
-3. **Club Coordinator Portal (`/coordinator/*`)**
-   - Club profile management & admin approval submission, event CRUD with image uploads, membership approvals, attendance tracking & CSV export, and targeted club/event announcements. Strictly isolated from student well-being and clinical records.
-4. **Admin & Super Admin Portal (`/admin/login`, `/institution`)**
-   - Aggregated, anonymized institutional analytics with k-anonymity small-group suppression (`MIN_ANALYTICS_GROUP_SIZE`), counsellor/coordinator/club approvals, event moderation, support resource CRUD, platform settings, audit logs, CSV/PDF institutional reports, and Super Admin invitation onboarding.
-
----
-
-## Tech Stack
-
-| Layer | Technologies |
-|---|---|
-| **Frontend** | React 18, Vite 5, Tailwind CSS 3, React Router 6, Lucide React, Recharts |
-| **Backend** | Python, FastAPI, Uvicorn, SQLAlchemy, Pydantic, `httpx`, `python-dotenv` |
-| **AI Chat** | Google Gemini (`google-genai` SDK, primary), OpenAI (`openai` SDK, optional fallback) |
-| **NLP & ML** | `scikit-learn` (TF-IDF concern categorization, Logistic Regression & Random Forest on Student Depression Dataset), `pandas`, `numpy`, `joblib` |
-| **Database** | SQLite (local development default) / PostgreSQL (`psycopg` via `DATABASE_URL`) |
-| **Testing** | `pytest`, FastAPI `TestClient` |
-
----
-
-## Project Structure
-
-```text
+Model artifacts are stored in ml/saved_models/, while evaluation metrics and visualizations are stored in ml/evaluation/. Evaluation outputs include confusion matrices, ROC/F1 comparisons, and feature-importance visualizations.
+Separation of Model Outputs
+MindBridge keeps the following components distinct:
+1. Check-in Heuristic: Rule-based indicators derived from check-in responses.
+2. NLP Categorization: Text categorization using TF-IDF and keywords.
+3. Dataset ML Estimate: Experimental model output based on the Student Depression Dataset.
+These components are intended for awareness and support navigation only. They must not be interpreted as medical or psychological diagnoses.
+Technology Stack
+Layer	Technologies
+Frontend	React 18, Vite 5, Tailwind CSS 3, React Router 6
+UI & Visualization	Lucide React, Recharts
+Backend	Python, FastAPI, Uvicorn
+API & Validation	Pydantic, HTTPX
+Database & ORM	SQLAlchemy, SQLite, PostgreSQL
+AI Chat	Google Gemini (google-genai), optional OpenAI (openai)
+NLP & Machine Learning	scikit-learn, TF-IDF, Logistic Regression, Random Forest
+Data Processing	pandas, NumPy, joblib
+Testing	pytest, FastAPI TestClient
+Deployment	Vercel frontend, Render backend deployment configuration
+Local Infrastructure	Docker Compose
+System Architecture
+MindBridge follows a frontend-backend architecture. The frontend provides role-specific user interfaces, while the FastAPI backend manages authentication, permissions, application workflows, data access, and server-side AI integrations.
+                 Student / Counsellor / Coordinator / Admin
+                                  |
+                                  v
+                       React + Vite Frontend
+                                  |
+                           HTTP API Requests
+                                  |
+                                  v
+                           FastAPI Backend
+                                  |
+             +--------------------+--------------------+
+             |                    |                    |
+             v                    v                    v
+       Authentication        Application APIs      AI / NLP / ML
+          and RBAC           and Workflows           Services
+             |                    |                    |
+             +--------------------+--------------------+
+                                  |
+                                  v
+                         SQLAlchemy Data Layer
+                                  |
+                                  v
+                         SQLite / PostgreSQL
+Privacy, Security & Responsible Design
+MindBridge is designed around role separation and responsible handling of student information.
+- Role-Based Access Control (RBAC): Student, counsellor, coordinator, and administrator routes and permissions are separated.
+- Consent-Aware Workflows: Counsellor case access is intended for students who have provided the required consent.
+- Confidential Counsellor Notes: Notes are restricted from student and administrator views.
+- Analytics Privacy: Small groups are suppressed to reduce the risk of identifying individuals through aggregated reports.
+- Campus Data Separation: Club and event workflows do not use confidential mental-health or counselling records.
+- Authentication Safeguards: Password hashing, signed bearer tokens, and protected API dependencies are implemented in the backend.
+- Backend-Only AI Credentials: Gemini and OpenAI API keys are configured on the backend and must never be exposed in frontend code.
+- Non-Diagnostic Positioning: Check-in indicators, NLP categories, ML estimates, and AI responses are not clinical diagnoses.
+Project Structure
 MindBridge2026/
 ├── backend/
 │   ├── app/
-│   │   ├── api/                 # Route modules (auth, student, counsellor, campus, admin, chat, notifications)
-│   │   ├── core/config.py       # Environment & settings loader (backend/.env + repo .env)
-│   │   ├── models/              # SQLAlchemy models (users, wellbeing, counselling, campus, system)
-│   │   ├── notifications/       # Optional SMTP email notification service
+│   │   ├── api/                 # Auth, student, counsellor, campus, admin and chat APIs
+│   │   ├── core/                # Application configuration
+│   │   ├── models/              # SQLAlchemy database models
+│   │   ├── notifications/       # Optional SMTP email notifications
 │   │   ├── schemas/             # Pydantic request/response schemas
-│   │   ├── services/            # AI Chat, audit logging, notifications, recommendations
-│   │   ├── auth.py              # Password scrypt hashing, HMAC bearer tokens, RBAC dependencies
-│   │   ├── database.py          # Engine setup, session lifecycle, schema initialization
-│   │   ├── db_seed.py           # Idempotent demo & default data seeder
-│   │   ├── main.py              # FastAPI app, CORS, static uploads, lifespan
-│   │   ├── ml_model.py          # Non-diagnostic check-in scoring & ML predictor bridge
+│   │   ├── services/            # AI chat, audit, notification and recommendation services
+│   │   ├── auth.py              # Password hashing, tokens and RBAC dependencies
+│   │   ├── database.py          # Database engine and session management
+│   │   ├── db_seed.py           # Demo and default data seeding
+│   │   ├── main.py              # FastAPI application entry point
+│   │   ├── ml_model.py          # Non-diagnostic check-in scoring and ML bridge
 │   │   ├── music.py             # Multilingual music recommendation engine
-│   │   └── nlp.py               # TF-IDF + keyword concern classifier & crisis detection
-│   ├── tests/                   # Pytest suite (auth/RBAC, ML/NLP, AI chat, cross-portal workflows)
-│   ├── .env                     # Local backend secrets (gitignored — do not commit)
+│   │   └── nlp.py               # TF-IDF, keyword categorization and crisis checks
+│   ├── tests/                   # Backend test suite
 │   └── requirements.txt
+│
 ├── frontend/
 │   ├── src/
-│   │   ├── components/          # Portal layouts (App, Counsellor, Coordinator, Admin), NotificationBell, Toast
-│   │   ├── context/             # AppContext session, state, and unauthorized event handling
-│   │   ├── lib/api.js           # Backend HTTP client & file download helpers
-│   │   ├── pages/               # Portal pages, AI Chat, Check-in, Express, Support, Campus Connect, etc.
-│   │   └── App.jsx              # Protected route definitions for all 4 portals
+│   │   ├── components/          # Shared components and portal layouts
+│   │   ├── context/             # Application session and state context
+│   │   ├── lib/                 # API client and download helpers
+│   │   ├── pages/               # Student, counsellor, coordinator and admin pages
+│   │   └── App.jsx              # Frontend route definitions
 │   ├── package.json
 │   ├── vercel.json
 │   └── vite.config.js
+│
 ├── ml/
-│   ├── evaluation/              # metrics.json & evaluation plots (confusion matrices, ROC/F1 comparison, feature importances)
-│   ├── inference/predictor.py   # Trained pipeline loader & non-diagnostic survey estimator
-│   ├── preprocessing/           # Dataset cleaning & sklearn ColumnTransformer pipeline
-│   ├── saved_models/            # Serialized Logistic Regression, Random Forest, and primary model artifacts
-│   └── training/train_models.py # Model training & evaluation script
-├── .env.example                 # Environment variable template (no secrets)
-├── docker-compose.yml           # PostgreSQL + FastAPI + Vite dev stack
+│   ├── dataset/                 # Dataset location
+│   ├── evaluation/              # Metrics and evaluation plots
+│   ├── inference/               # Model inference utilities
+│   ├── preprocessing/           # Data cleaning and preprocessing pipeline
+│   ├── saved_models/            # Serialized trained model artifacts
+│   └── training/                # Model training and evaluation scripts
+│
+├── .env.example                 # Environment variable template
+├── docker-compose.yml           # Local PostgreSQL, backend and frontend stack
 ├── render.yaml                  # Render backend deployment blueprint
 └── README.md
-```
-
----
-
-## Local Development Setup
-
-### 1. Environment Configuration
-
-Copy `.env.example` to `backend/.env` (note that `.env` is gitignored):
-
-```bash
+Getting Started
+The application is already deployed. The following instructions are for developers who want to run the source code locally.
+Prerequisites
+- Python and pip
+- Node.js and npm
+- Git
+- Docker Desktop (optional, for Docker Compose)
+- Gemini or OpenAI API credentials (if enabling the external AI chat integration)
+1. Clone the Repository
+git clone <YOUR_REPOSITORY_URL>
+cd MindBridge2026
+Replace <YOUR_REPOSITORY_URL> with the URL of your Git repository.
+2. Configure Environment Variables
+Copy the example environment file:
 cp .env.example backend/.env
-```
+On Windows PowerShell:
+Copy-Item .env.example backend/.env
+Configure the required values in backend/.env.
+Variable	Purpose
+DATABASE_URL	SQLite or PostgreSQL connection URL
+MINDBRIDGE_DB_PATH	Optional SQLite database path override
+MINDBRIDGE_ADMIN_EMAIL	Administrator login email
+MINDBRIDGE_ADMIN_PASSWORD	Administrator password
+MINDBRIDGE_TOKEN_SECRET	Secret used for token signing
+CORS_ORIGINS	Comma-separated allowed frontend origins
+MIN_ANALYTICS_GROUP_SIZE	Minimum group size for disaggregated analytics
+GEMINI_API_KEY	Backend Google Gemini API key
+GEMINI_MODEL	Gemini model identifier
+OPENAI_API_KEY	Optional backend OpenAI fallback key
+OPENAI_MODEL	OpenAI fallback model identifier
+AI_PROVIDER	AI provider selection: auto, gemini, openai, or openai_compatible
+AI_TIMEOUT_SECONDS	External AI request timeout
+SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD	Optional email notification settings
+SMTP_FROM_EMAIL, SMTP_USE_TLS	Optional email sender and TLS settings
+VITE_API_URL	Backend base URL used by the frontend build
+Security Note: Never commit real .env files or expose API keys in frontend code. Keep Gemini and OpenAI credentials in backend environment variables only. Use strong, unique secrets in production.
 
-Key environment variables:
-
-| Variable | Purpose | Default / Example |
-|---|---|---|
-| `DATABASE_URL` | SQLite or PostgreSQL connection URL | `sqlite:///./mindbridge.sqlite3` |
-| `MINDBRIDGE_DB_PATH` | Optional SQLite file path override when `DATABASE_URL` is unset | `./mindbridge.sqlite3` |
-| `MINDBRIDGE_ADMIN_EMAIL` | Admin login email (optional if using `/admin/login` one-time setup) | `admin@mindbridge.edu` |
-| `MINDBRIDGE_ADMIN_PASSWORD` | Admin login password | `ChangeMeAdmin123!` |
-| `MINDBRIDGE_TOKEN_SECRET` | HMAC token signing secret (auto-generated in DB if omitted) | — |
-| `CORS_ORIGINS` | Comma-separated allowed frontend origins | `http://localhost:5173,http://127.0.0.1:5173` |
-| `MIN_ANALYTICS_GROUP_SIZE` | Minimum cohort size before showing disaggregated admin analytics (min `3`) | `5` |
-| `GEMINI_API_KEY` | **Backend-only** Google Gemini API key for AI Chat | — |
-| `GEMINI_MODEL` | Configurable Gemini model | `gemini-2.5-flash` |
-| `OPENAI_API_KEY` | Optional **backend-only** OpenAI fallback key for AI Chat | — |
-| `OPENAI_MODEL` | Configurable OpenAI fallback model | `gpt-4o-mini` |
-| `AI_PROVIDER` | Provider mode: `auto` (Gemini primary -> OpenAI fallback), `gemini`, `openai`, or `openai_compatible` | `auto` |
-| `AI_TIMEOUT_SECONDS` | External AI API request timeout in seconds | `25` |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_USE_TLS` | Optional SMTP settings for email notifications | Disabled when blank |
-| `VITE_API_URL` | Frontend build-time backend base URL (e.g. Render URL in production) | `http://localhost:8000` |
-
-> **Security note:** Never place `GEMINI_API_KEY`, `OPENAI_API_KEY`, or `VITE_*` secrets in frontend code. All AI provider calls are executed exclusively by the FastAPI backend.
-
-### 2. AI Chat Setup (Google Gemini + OpenAI Fallback)
-
-1. Generate a Gemini API key from Google AI Studio.
-2. Add `GEMINI_API_KEY=your-key-here` in `backend/.env` (or in your hosting provider's backend environment variables).
-3. Optionally add `OPENAI_API_KEY=your-openai-key` as a fallback when `AI_PROVIDER=auto`.
-4. Restart the backend server. `GET /api/chat/status` will report `"configured": true` and `"provider": "gemini"`.
-
-### 3. Start Backend
-
-```bash
+3. Configure AI Chat (Optional)
+1. Create an API key through Google AI Studio.
+2. Add the key to backend/.env:
+   GEMINI_API_KEY=your-gemini-api-key
+3. Optionally configure OpenAI as a fallback:
+   OPENAI_API_KEY=your-openai-api-key
+   AI_PROVIDER=auto
+4. Restart the backend.
+The chat status endpoint is available at:
+http://localhost:8000/api/chat/status
+4. Start the Backend
+From the repository root:
 cd backend
+python -m venv venv
+Activate the virtual environment.
+
+Windows PowerShell:
+.\venv\Scripts\Activate.ps1
+macOS / Linux:
+source venv/bin/activate
+Install dependencies and start the API:
 pip install -r requirements.txt
 uvicorn app.main:app --reload
-```
-
-- Backend API: `http://localhost:8000`
-- Interactive OpenAPI docs: `http://localhost:8000/docs`
-- Health check: `http://localhost:8000/health`
-
-### 4. Start Frontend
-
-```bash
+Backend local URLs:
+- API: http://localhost:8000
+- Interactive API Documentation: http://localhost:8000/docs
+- Health Check: http://localhost:8000/health
+5. Start the Frontend
+Open a second terminal from the repository root:
 cd frontend
 npm install
 npm run dev
-```
-
-- Frontend dev server: `http://localhost:5173`
-- Vite automatically proxies `/api`, `/health`, and `/uploads` to `http://localhost:8000`.
-
-### 5. Docker Compose (PostgreSQL + Backend + Frontend)
-
-```bash
+Open the frontend at:
+http://localhost:5173
+The Vite development configuration proxies /api, /health, and /uploads requests to the local backend at http://localhost:8000.
+6. Run with Docker Compose (Optional)
+From the repository root:
 docker compose up --build
-```
+This starts the services defined in docker-compose.yml.
+Demo Accounts
+When an empty database is initialized, the backend seeds sample accounts for local testing.
+Portal	Login Route	Demo Credentials
+Student	/login	student@mindbridge.edu or USN 1MB23CS042 / Student@123
+Counsellor	/login?portal=counsellor	dr.meera@mindbridge.edu / Counsellor@123
+Club Coordinator	/login?portal=coordinator	coordinator@mindbridge.edu / Coordinator@123
+Admin / Super Admin	/admin/login	Configured through admin environment variables or the one-time setup flow
+Security Warning: These are development/demo credentials only. Do not use them for a public production deployment. Change or disable seeded credentials and configure secure administrator credentials before exposing an instance to real users.
 
----
-
-## Seeded Demo Accounts (Local Development)
-
-When the backend initializes an empty database, it seeds sample accounts for testing all four portals:
-
-| Portal | Login Route | Credentials |
-|---|---|---|
-| **Student** | `/login` | `student@mindbridge.edu` (or USN `1MB23CS042`) / `Student@123` |
-| **Counsellor** | `/login?portal=counsellor` | `dr.meera@mindbridge.edu` / `Counsellor@123` (or `arjun.rao@mindbridge.edu` / `Counsellor@123`) |
-| **Club Coordinator** | `/login?portal=coordinator` | `coordinator@mindbridge.edu` / `Coordinator@123` |
-| **Admin / Super Admin** | `/admin/login` | Configured via `MINDBRIDGE_ADMIN_EMAIL` & `MINDBRIDGE_ADMIN_PASSWORD` (or one-time Super Admin setup if no admin exists) |
-
----
-
-## ML Pipeline & Evaluation
-
-The experimental research pipeline in `ml/` evaluates **Logistic Regression (Baseline)** and **Random Forest Classifier** on the Student Depression Dataset (`27,901` rows, stratified 80/20 split).
-
-- Pre-trained artifacts live in `ml/saved_models/` and evaluation metrics in `ml/evaluation/metrics.json`.
-- To retrain locally (requires placing `Student Depression Dataset.csv` in `ml/dataset/`):
-  ```bash
-  python ml/training/train_models.py
-  ```
-- **Strict Separation:** Check-in well-being scoring (`checkin_heuristic`), TF-IDF concern categorization (`nlp_tfidf`), and dataset ML research estimates (`dataset_ml`) are stored and displayed separately, always framed as non-diagnostic support indicators.
-
----
-
-## Testing & Production Build
-
-### Backend Tests (`pytest`)
-
-```bash
+Model Training
+The dataset-based ML pipeline can be retrained locally.
+1. Place the dataset file at ml/dataset/Student Depression Dataset.csv.
+2. From the repository root, run:
+python ml/training/train_models.py
+Trained model artifacts are stored in ml/saved_models/, and evaluation outputs are stored in ml/evaluation/.
+Testing & Production Build
+Run Backend Tests
+From the repository root, with backend dependencies installed:
 python -m pytest backend/tests -v
-```
-
-Covers authentication, 4-portal RBAC and approvals, counsellor/coordinator/admin workflows, slot conflict checks, support plans, privacy suppression, ML/NLP endpoints, and AI Chat lifecycle (including Gemini SDK integration, OpenAI fallback, timeouts, crisis safety cards, and cross-student privacy blocking).
-
-### Frontend Production Build
-
-```bash
+The test suite covers areas including:
+- Authentication and role-based access control.
+- Portal permissions and approval workflows.
+- Counsellor and coordinator workflows.
+- Appointment slot conflict checks.
+- Support plans and follow-up workflows.
+- Privacy suppression in institutional analytics.
+- ML and NLP endpoints.
+- AI chat lifecycle, provider integration, fallback handling, and safety responses.
+Build the Frontend
 npm --prefix frontend run build
-```
+The optimized production bundle is generated in:
+frontend/dist/
+Deployment
+MindBridge is already deployed and accessible here:
+Open the Live MindBridge Application
+The repository includes deployment configuration for the frontend (frontend/vercel.json) and backend (render.yaml). The frontend uses the configured backend API endpoint through the VITE_API_URL environment variable.
+Future Scope
+- Expand institution-specific support resources and referral workflows.
+- Improve accessibility and multilingual interaction support.
+- Conduct further usability testing with students, counsellors, and campus coordinators.
+- Strengthen privacy, security, and operational monitoring for institutional use.
+- Evaluate model performance and responsible-use safeguards with appropriate, privacy-conscious data.
+Responsible Use
+MindBridge is an academic, non-diagnostic support-navigation platform. It does not diagnose mental-health conditions, provide clinical treatment, or replace qualified counsellors, healthcare professionals, or emergency services. AI-generated responses and model outputs may be imperfect and should not be treated as professional advice.
 
-Outputs the optimized static bundle to `frontend/dist/`.
-
----
-
-## Deployment (Render + Vercel)
-
-### Backend on Render (`render.yaml`)
-
-1. Connect your repository on [render.com](https://render.com) (Render auto-detects `render.yaml` with `rootDir: backend`).
-   - **Build Command:** `python3 -m venv venv && ./venv/bin/pip install -r requirements.txt`
-   - **Start Command:** `./venv/bin/uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-2. Configure environment variables in Render Dashboard:
-   - `DATABASE_URL` (Render PostgreSQL URL, or persistent SQLite disk path via `MINDBRIDGE_DB_PATH`)
-   - `MINDBRIDGE_ADMIN_EMAIL` and `MINDBRIDGE_ADMIN_PASSWORD`
-   - `MINDBRIDGE_TOKEN_SECRET` (long random secret)
-   - `CORS_ORIGINS` (your Vercel frontend URL, e.g. `https://your-app.vercel.app`)
-   - `GEMINI_API_KEY` (and optional `OPENAI_API_KEY`)
-3. Verify `https://<your-render-url>/health` returns `{"status": "ok"}`.
-
-### Frontend on Vercel (`frontend/vercel.json`)
-
-1. Import the repository on [vercel.com](https://vercel.com) with **Root Directory** set to `frontend`.
-2. Add environment variable `VITE_API_URL=https://<your-render-url>`.
-3. Deploy — `frontend/vercel.json` handles SPA client-side route rewrites (`/(.*) -> /index.html`).
+For immediate danger in India, contact 112 or Tele-MANAS at 14416 / 1-800-891-4416. Outside India, contact the appropriate local emergency or crisis service.
+MindBridge — Connecting students with the support and community around them.
