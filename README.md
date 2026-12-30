@@ -280,20 +280,29 @@ The test suite covers areas including:
 - AI chat lifecycle, provider integration, fallback handling, and safety responses.
 Build the Frontend
 npm --prefix frontend run build
-The optimized production bundle is generated in:
-frontend/dist/
-Deployment
-MindBridge is already deployed and accessible here:
-Open the Live MindBridge Application
-The repository includes deployment configuration for the frontend (frontend/vercel.json) and backend (render.yaml). The frontend uses the configured backend API endpoint through the VITE_API_URL environment variable.
-Future Scope
-- Expand institution-specific support resources and referral workflows.
-- Improve accessibility and multilingual interaction support.
-- Conduct further usability testing with students, counsellors, and campus coordinators.
-- Strengthen privacy, security, and operational monitoring for institutional use.
-- Evaluate model performance and responsible-use safeguards with appropriate, privacy-conscious data.
-Responsible Use
-MindBridge is an academic, non-diagnostic support-navigation platform. It does not diagnose mental-health conditions, provide clinical treatment, or replace qualified counsellors, healthcare professionals, or emergency services. AI-generated responses and model outputs may be imperfect and should not be treated as professional advice.
+```
 
-For immediate danger in India, contact 112 or Tele-MANAS at 14416 / 1-800-891-4416. Outside India, contact the appropriate local emergency or crisis service.
-MindBridge — Connecting students with the support and community around them.
+Outputs the optimized static bundle to `frontend/dist/`.
+
+---
+
+## Deployment (Render + Vercel)
+
+### Backend on Render (`render.yaml`)
+
+1. Connect your repository on [render.com](https://render.com) (Render auto-detects `render.yaml` with `rootDir: backend`).
+   - **Build Command:** `python3 -m venv venv && ./venv/bin/pip install -r requirements.txt`
+   - **Start Command:** `./venv/bin/uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+2. Configure environment variables in Render Dashboard:
+   - `DATABASE_URL` (Render PostgreSQL URL, or persistent SQLite disk path via `MINDBRIDGE_DB_PATH`)
+   - `MINDBRIDGE_ADMIN_EMAIL` and `MINDBRIDGE_ADMIN_PASSWORD`
+   - `MINDBRIDGE_TOKEN_SECRET` (long random secret)
+   - `CORS_ORIGINS` (your Vercel frontend URL, e.g. `https://your-app.vercel.app`)
+   - `GEMINI_API_KEY` (and optional `OPENAI_API_KEY`)
+3. Verify `https://<your-render-url>/health` returns `{"status": "ok"}`.
+
+### Frontend on Vercel (`frontend/vercel.json`)
+
+1. Import the repository on [vercel.com](https://vercel.com) with **Root Directory** set to `frontend`.
+2. Add environment variable `VITE_API_URL=https://<your-render-url>`.
+3. Deploy — `frontend/vercel.json` handles SPA client-side route rewrites (`/(.*) -> /index.html`).
