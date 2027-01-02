@@ -3,6 +3,7 @@ uvicorn[standard]
 python-dotenv
 pydantic
 sqlalchemy
+psycopg[binary]
 scikit-learn
 numpy
 pandas

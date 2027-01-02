@@ -1,7 +1,30 @@
+from pathlib import Path
+
+from sqlalchemy.engine import make_url
+
+from app.core.config import BASE_DIR, get_database_url
+
+
 def _login(client, path, payload):
     res = client.post(path, json=payload)
     assert res.status_code == 200, res.text
     return res.json()
+
+
+def test_relative_sqlite_database_url_is_stable_across_working_directories(monkeypatch, tmp_path):
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///./mindbridge.sqlite3")
+    monkeypatch.chdir(tmp_path)
+
+    database_url = make_url(get_database_url())
+
+    assert database_url.database is not None
+    assert Path(database_url.database) == (BASE_DIR / "mindbridge.sqlite3").resolve()
+
+
+def test_postgres_database_urls_use_installed_psycopg_driver(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:password@db.example/mindbridge")
+
+    assert get_database_url().startswith("postgresql+psycopg://")
 
 
 def test_health(client):

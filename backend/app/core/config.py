@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 from dotenv import load_dotenv
+from sqlalchemy.engine import make_url
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 REPO_ROOT = BASE_DIR.parent
@@ -13,7 +14,16 @@ def get_database_url() -> str:
     env_url = os.environ.get("DATABASE_URL", "").strip()
     if env_url:
         if env_url.startswith("postgres://"):
-            return env_url.replace("postgres://", "postgresql+psycopg://", 1)
+            env_url = env_url.replace("postgres://", "postgresql+psycopg://", 1)
+        elif env_url.startswith("postgresql://"):
+            env_url = env_url.replace("postgresql://", "postgresql+psycopg://", 1)
+        parsed_url = make_url(env_url)
+        database = parsed_url.database
+        if parsed_url.get_backend_name() == "sqlite" and database and database != ":memory:":
+            db_path = Path(database)
+            if not db_path.is_absolute():
+                parsed_url = parsed_url.set(database=str((BASE_DIR / db_path).resolve()))
+                return parsed_url.render_as_string(hide_password=False)
         return env_url
     db_path = os.environ.get(
         "MINDBRIDGE_DB_PATH",

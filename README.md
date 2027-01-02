@@ -294,11 +294,12 @@ Outputs the optimized static bundle to `frontend/dist/`.
    - **Build Command:** `python3 -m venv venv && ./venv/bin/pip install -r requirements.txt`
    - **Start Command:** `./venv/bin/uvicorn app.main:app --host 0.0.0.0 --port $PORT`
 2. Configure environment variables in Render Dashboard:
-   - `DATABASE_URL` (Render PostgreSQL URL, or persistent SQLite disk path via `MINDBRIDGE_DB_PATH`)
+   - `DATABASE_URL` (Render PostgreSQL URL; required for student accounts and other data to survive service restarts and deployments)
    - `MINDBRIDGE_ADMIN_EMAIL` and `MINDBRIDGE_ADMIN_PASSWORD`
    - `MINDBRIDGE_TOKEN_SECRET` (long random secret)
    - `CORS_ORIGINS` (your Vercel frontend URL, e.g. `https://your-app.vercel.app`)
    - `GEMINI_API_KEY` (and optional `OPENAI_API_KEY`)
+   Do not rely on the default SQLite database for a hosted Render service; its filesystem is not persistent across deployments.
 3. Verify `https://<your-render-url>/health` returns `{"status": "ok"}`.
 
 ### Frontend on Vercel (`frontend/vercel.json`)
